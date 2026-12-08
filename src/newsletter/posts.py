@@ -10,6 +10,14 @@ from newsletter.models import Impression, Issue, Item, ItemSource, Source
 WORDS_PER_MINUTE = 230
 
 
+def length_label(item: Item) -> str:
+    """Reading time for an article, running time for a video: "3 min", "15 min video"."""
+    if item.kind == "video":
+        seconds = (item.media or {}).get("duration_seconds")
+        return f"{max(1, math.ceil(seconds / 60))} min video" if seconds else "video"
+    return f"{max(1, math.ceil(item.word_count / WORDS_PER_MINUTE))} min"
+
+
 def issue_posts(session: Session, issue: Issue, link_secret: str) -> list[dict]:
     """The issue's posts in slot order, as the page and the email show them. `href` is relative."""
     rows = session.execute(
@@ -34,7 +42,8 @@ def issue_posts(session: Session, issue: Issue, link_secret: str) -> list[dict]:
             "title": item.title,
             "source": titles.get(imp.features.get("source_id") or first_source.get(item.id), item.site_domain),
             "author": item.author,
-            "minutes": max(1, math.ceil(item.word_count / WORDS_PER_MINUTE)),
+            "length": length_label(item),
+            "thumbnail_url": (item.media or {}).get("thumbnail_url"),
             "thumb": thumbs.get(item.id),
             "is_teaser": item.is_teaser,
         }

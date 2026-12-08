@@ -36,4 +36,12 @@ def test_zero_words_does_not_crash():
 
 
 def test_version():
-    assert RulesRanker().version == "rules-v1"
+    assert RulesRanker().version == "rules-v2"
+
+
+def test_video_length_uses_duration_not_words():
+    r = RulesRanker()
+    video = replace(BASE, kind="video", word_count=40)
+    assert r.length_term(replace(video, duration_seconds=1800)) > r.length_term(replace(video, duration_seconds=240))
+    assert r.length_term(replace(video, duration_seconds=600)) == 0.5
+    assert r.length_term(replace(video, duration_seconds=None)) == 0.5

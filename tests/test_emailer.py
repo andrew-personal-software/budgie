@@ -22,7 +22,7 @@ class FakeSender:
 
 def post(i, **kw):
     return {"impression_id": i, "href": f"/c/tok{i}", "title": f"Post {i}", "source": "Blog",
-            "author": None, "minutes": 3, "thumb": None, "is_teaser": False, **kw}
+            "author": None, "length": "3 min", "thumb": None, "is_teaser": False, **kw}
 
 
 @pytest.mark.parametrize("n,subject", [
@@ -101,3 +101,11 @@ def test_resend_sender_payload(monkeypatch):
     assert sent == [{"from": "News <news@example.com>", "to": ["me@example.com"], "subject": "S", "text": "T",
                      "html": "<p>H</p>"}]
     assert resend.api_key == "re_key"
+
+
+def test_video_shows_thumbnail_and_running_time(now):
+    issue = Issue(issue_date=DAY, built_at=now, status="ok")
+    thumb = "https://i.ytimg.com/vi/v1/mqdefault.jpg"
+    _, body, html = compose_daily_email(issue, [post(1, length="15 min video", thumbnail_url=thumb)], BASE)
+    assert body == f"Post 1\nBlog, 15 min video\n{BASE}/c/tok1"
+    assert html.startswith(f'<p><a href="{BASE}/c/tok1"><img src="{thumb}"')

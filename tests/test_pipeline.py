@@ -113,3 +113,12 @@ def test_ingest_all_skips_unsubscribed(session, make_source, now):
     adapter = FakeAdapter(items={"a": [raw("https://a.com/1")]})
     assert ingest_all(session, None, {"fake": adapter}, now) == {}
     assert adapter.fetch_calls == []
+
+
+def test_store_keeps_video_kind_and_media(session, make_source, now):
+    media = {"video_id": "v1", "duration_seconds": 903, "thumbnail_url": None}
+    item = store_raw_item(session, make_source(), raw("https://www.youtube.com/watch?v=v1", kind="video",
+                                                      media=media), now)
+    session.commit(); session.expire_all()
+    assert (item.kind, item.media) == ("video", media)
+    assert item.canonical_url == "https://youtube.com/watch?v=v1"

@@ -11,7 +11,10 @@
   .post h2 a:hover { text-decoration: underline; text-underline-offset: 3px; }
   .post h2 a:visited { color: var(--muted); }
   .meta { grid-column: 1; margin: 0; color: var(--muted); font-size: .88rem; }
-  .thumbs { grid-row: 1 / span 2; grid-column: 2; display: flex; gap: .3rem; }
+  .thumbnail { grid-column: 1; display: block; max-width: 20rem; }
+  .thumbnail img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover;
+                   border-radius: 6px; background: var(--rule); }
+  .thumbs { grid-row: 1 / span 3; grid-column: 2; display: flex; gap: .3rem; }
   .thumb { width: 2.6rem; height: 2.6rem; border-radius: 50%; border: 1px solid var(--rule);
            background: transparent; font-size: 1.1rem; cursor: pointer; filter: grayscale(1); opacity: .7; }
   .thumb:disabled { cursor: default; opacity: .35; }
@@ -33,7 +36,8 @@
   {% for p in posts %}
     <li class="post">
       <h2><a href="{{ p.href }}">{{ p.title }}</a></h2>
-      <p class="meta">{{ p.source }}{% if p.author %}, {{ p.author }}{% endif %}, {{ p.minutes }} min{% if p.is_teaser %}, subscribers only{% endif %}</p>
+      {% if p.thumbnail_url %}<a class="thumbnail" href="{{ p.href }}" tabindex="-1" aria-hidden="true"><img src="{{ p.thumbnail_url }}" alt="" width="320" height="180" loading="lazy" referrerpolicy="no-referrer"></a>{% endif %}
+      <p class="meta">{{ p.source }}{% if p.author %}, {{ p.author }}{% endif %}, {{ p.length }}{% if p.is_teaser %}, subscribers only{% endif %}</p>
       <div class="thumbs">
         <button type="button" class="thumb" data-impression="{{ p.impression_id }}" data-value="up" aria-label="More like this" aria-pressed="{{ 'true' if p.thumb == 'up' else 'false' }}"{% if not owner %} disabled{% endif %}>👍</button>
         <button type="button" class="thumb" data-impression="{{ p.impression_id }}" data-value="down" aria-label="Less like this" aria-pressed="{{ 'true' if p.thumb == 'down' else 'false' }}"{% if not owner %} disabled{% endif %}>👎</button>

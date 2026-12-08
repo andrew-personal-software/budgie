@@ -2,12 +2,14 @@ from pathlib import Path
 
 import pytest
 from alembic import command
+from alembic.autogenerate import compare_metadata
 from alembic.config import Config
+from alembic.migration import MigrationContext
 from sqlalchemy import inspect
 from sqlalchemy.exc import IntegrityError
 
 from newsletter.db import make_engine
-from newsletter.models import Source
+from newsletter.models import Base, Source
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -40,3 +42,15 @@ def test_alembic_upgrade_creates_all_tables(tmp_path):
 def test_file_db_uses_wal(tmp_path):
     engine = make_engine(f"sqlite:///{tmp_path}/w.sqlite")
     assert engine.connect().exec_driver_sql("PRAGMA journal_mode").scalar() == "wal"
+
+
+def test_migrations_match_models(tmp_path):
+    url = f"sqlite:///{tmp_path}/m.sqlite"
+    cfg = Config(str(ROOT / "alembic.ini"))
+    cfg.set_main_option("script_location", str(ROOT / "migrations"))
+    cfg.set_main_option("sqlalchemy.url", url)
+    command.upgrade(cfg, "head")
+    engine = make_engine(url)
+    with engine.connect() as conn:
+        diff = compare_metadata(MigrationContext.configure(conn), Base.metadata)
+    assert diff == []

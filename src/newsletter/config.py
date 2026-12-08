@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     email_to: str = ""
     embed_model: str = "intfloat/e5-base-v2"
     backup_dir: str = "/data/backups"
+    youtube_api_key: str = ""
 
 
 @lru_cache

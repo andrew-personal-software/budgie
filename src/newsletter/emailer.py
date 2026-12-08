@@ -29,8 +29,15 @@ class ResendSender:
 
 def _meta(p: dict) -> str:
     # Same line as the page's issue.html.
-    parts = [p["source"]] + ([p["author"]] if p["author"] else []) + [f"{p['minutes']} min"]
+    parts = [p["source"]] + ([p["author"]] if p["author"] else []) + [p["length"]]
     return ", ".join(parts + (["subscribers only"] if p["is_teaser"] else []))
+
+
+def _thumbnail(href: str, src: str | None) -> str:
+    if not src:
+        return ""
+    return (f'<a href="{escape(href)}"><img src="{escape(src)}" alt="" width="240" height="135" '
+            f'style="display:block;border-radius:6px"></a>')
 
 
 def compose_daily_email(issue: Issue | None, posts: list[dict], base_url: str) -> tuple[str, str, str]:
@@ -47,7 +54,8 @@ def compose_daily_email(issue: Issue | None, posts: list[dict], base_url: str) -
     subject = "Today's 1 post is ready" if len(posts) == 1 else f"Today's {len(posts)} posts are ready"
     text = "\n\n".join(f"{p['title']}\n{_meta(p)}\n{root}{p['href']}" for p in posts)
     html = "".join(
-        f'<p><a href="{escape(root + p["href"])}">{escape(p["title"])}</a><br>'
+        f'<p>{_thumbnail(root + p["href"], p.get("thumbnail_url"))}'
+        f'<a href="{escape(root + p["href"])}">{escape(p["title"])}</a><br>'
         f'<span style="color:#5B6B7A">{escape(_meta(p))}</span></p>'
         for p in posts
     )
