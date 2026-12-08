@@ -84,7 +84,8 @@ def get_candidates(session: Session, now: datetime) -> list[Candidate]:
         out.append(Candidate(
             item_id=item.id, source_id=sid, author=item.author, word_count=item.word_count,
             is_teaser=item.is_teaser, age_hours=round(age, 3), source_ups=ups[sid],
-            source_downs=downs[sid], clicks=clicks.get(item.id, 0),
+            source_downs=downs[sid], clicks=clicks.get(item.id, 0), kind=item.kind,
+            duration_seconds=(item.media or {}).get("duration_seconds"),
         ))
     return out
 

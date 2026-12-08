@@ -6,6 +6,7 @@ SOURCE_WEIGHT = 0.45
 LENGTH_WEIGHT = 0.35
 RECENCY_WEIGHT = 0.20
 LENGTH_MIDPOINT = 600       # words where the length term is 0.5
+VIDEO_MIDPOINT_SECONDS = 600  # video length where the length term is 0.5
 LENGTH_STEEPNESS = 2.0
 RECENCY_TAU_HOURS = 72.0    # e-folding time of the recency decay
 NEUTRAL = 0.5
@@ -14,7 +15,7 @@ NEUTRAL = 0.5
 class RulesRanker:
     """v1 ranker: source track record + length + recency, each in [0, 1]."""
 
-    version = "rules-v1"
+    version = "rules-v2"  # v2: videos use their duration for the length term
 
     @staticmethod
     def source_term(c: Candidate) -> float:
@@ -24,7 +25,12 @@ class RulesRanker:
     def length_term(c: Candidate) -> float:
         if c.is_teaser:
             return NEUTRAL
-        x = math.log(max(c.word_count, 1) / LENGTH_MIDPOINT) * LENGTH_STEEPNESS
+        if c.kind == "video":
+            if not c.duration_seconds:
+                return NEUTRAL
+            x = math.log(c.duration_seconds / VIDEO_MIDPOINT_SECONDS) * LENGTH_STEEPNESS
+        else:
+            x = math.log(max(c.word_count, 1) / LENGTH_MIDPOINT) * LENGTH_STEEPNESS
         return 1 / (1 + math.exp(-x))
 
     @staticmethod

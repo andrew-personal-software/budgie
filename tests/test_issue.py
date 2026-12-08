@@ -11,7 +11,7 @@ from newsletter.rank.rules import RulesRanker
 
 DAY = date(2026, 10, 27)
 FEATURE_KEYS = {"source_id", "author", "word_count", "is_teaser", "age_hours",
-                "source_ups", "source_downs", "clicks"}
+                "source_ups", "source_downs", "clicks", "kind", "duration_seconds"}
 
 
 def cand(i, source_id=None, clicks=0):
@@ -103,7 +103,7 @@ def test_build_issue_writes_impressions(session, make_source, make_item, now):
         make_item(src)
     session.commit()
     issue = build_issue(session, DAY, RulesRanker(), random.Random(0), now)
-    assert issue.status == "ok" and issue.ranker_version == "rules-v1"
+    assert issue.status == "ok" and issue.ranker_version == "rules-v2"
     imps = session.scalars(select(Impression).where(Impression.issue_id == issue.id)).all()
     assert len(imps) == 3
     assert all(set(i.features) == FEATURE_KEYS for i in imps)
@@ -164,3 +164,12 @@ def test_visible_issue_skips_failed(session, now):
     session.add(Issue(issue_date=date(2026, 10, 27), built_at=now, status="failed", error="e"))
     session.commit()
     assert visible_issue(session, now + timedelta(hours=5)).issue_date == date(2026, 10, 26)
+
+
+def test_candidates_carry_video_kind_and_duration(session, make_source, make_item, now):
+    src = make_source()
+    make_item(src, kind="video", media={"video_id": "v1", "duration_seconds": 903, "thumbnail_url": None})
+    make_item(src)
+    session.commit()
+    got = sorted((c.kind, c.duration_seconds) for c in get_candidates(session, now))
+    assert got == [("article", None), ("video", 903)]

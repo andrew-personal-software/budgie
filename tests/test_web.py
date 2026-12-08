@@ -89,6 +89,17 @@ def test_index_marks_subscriber_only_posts(web, world, session):
     assert web.get("/").text.count("subscribers only") == 1
 
 
+def test_index_shows_video_thumbnail_and_running_time(web, world, session):
+    item = session.get(Item, world["imps"][("Tuesday", 1)].item_id)
+    item.kind = "video"
+    item.media = {"video_id": "v1", "duration_seconds": 903,
+                  "thumbnail_url": "https://i.ytimg.com/vi/v1/mqdefault.jpg"}
+    session.commit()
+    text = web.get("/").text
+    assert text.count('<img src="https://i.ytimg.com/vi/v1/mqdefault.jpg"') == 1
+    assert "16 min video" in text  # ceil(903 / 60)
+
+
 def test_index_before_go_live_shows_previous_issue(web, world, clock):
     clock.t = BEFORE_LIVE
     r = web.get("/")

@@ -13,6 +13,8 @@ class Candidate:
     source_ups: int
     source_downs: int
     clicks: int
+    kind: str = "article"
+    duration_seconds: int | None = None
 
     def features(self) -> dict:
         out = asdict(self)

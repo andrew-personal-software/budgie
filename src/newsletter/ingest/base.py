@@ -3,6 +3,7 @@ from datetime import datetime
 from typing import Protocol
 from urllib.parse import urlsplit
 
+from newsletter.config import get_settings
 from newsletter.http import PoliteClient
 
 FIRST_RUN_LIMIT = 5
@@ -17,6 +18,8 @@ class RawItem:
     text: str
     canonical_link: str | None = None
     is_teaser: bool = False
+    kind: str = "article"  # "article" or "video"
+    media: dict | None = None
 
 
 @dataclass
@@ -52,8 +55,10 @@ def default_adapters() -> list[Adapter]:
     from newsletter.ingest.listing import ListingAdapter
     from newsletter.ingest.rss import RssAdapter
     from newsletter.ingest.sitemap import SitemapAdapter
+    from newsletter.ingest.youtube import YoutubeAdapter
 
-    return [RssAdapter(), SitemapAdapter(), ListingAdapter()]
+    # YouTube goes first: a channel page links a feed that robots.txt forbids.
+    return [YoutubeAdapter(get_settings().youtube_api_key), RssAdapter(), SitemapAdapter(), ListingAdapter()]
 
 
 def discover_source(url: str, client: PoliteClient, adapters: list[Adapter],

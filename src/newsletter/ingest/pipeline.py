@@ -52,6 +52,8 @@ def _store(session: Session, source: Source, raw: RawItem, now: datetime) -> tup
             word_count=word_count(raw.text),
             dedup_key=key,
             is_teaser=raw.is_teaser,
+            kind=raw.kind,
+            media=raw.media,
         )
         session.add(item)
         session.flush()
