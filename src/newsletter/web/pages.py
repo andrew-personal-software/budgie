@@ -10,10 +10,10 @@ from newsletter.auth import (
     SESSION_COOKIE, SESSION_MAX_AGE, check_session_token, make_session_token, unsign_link,
     verify_password,
 )
-from newsletter.clock import go_live_at, issue_date_for
+from newsletter.clock import ET, go_live_at, issue_date_for
 from newsletter.feedback import record_click, record_page_view
-from newsletter.models import Impression, Issue, Source
-from newsletter.posts import issue_posts
+from newsletter.models import Event, Impression, Issue, Item, Source
+from newsletter.posts import issue_posts, length_label
 from newsletter.rank.issue import visible_issue
 from newsletter.web.deps import get_db, now_of, owner_of
 
@@ -53,6 +53,41 @@ def issue_by_date(day: str, request: Request, session: Session = Depends(get_db)
     if issue is None or d > _last_live_date(now_of(request)):
         raise HTTPException(404)
     return _issue_page(request, session, issue)
+
+
+def read_history(session: Session) -> list[tuple[date, list[dict]]]:
+    """The owner's clicked posts grouped by Eastern-time day, newest first.
+    A post clicked more than once on a day is listed once, at its latest click."""
+    rows = session.execute(
+        select(Event.created_at, Item, Impression.features)
+        .join(Item, Item.id == Event.item_id)
+        .outerjoin(Impression, Impression.id == Event.impression_id)
+        .where(Event.type == "click").order_by(Event.created_at.desc(), Event.id.desc())
+    ).all()
+    titles = dict(session.execute(select(Source.id, Source.title)).all())
+    days: dict[date, list[dict]] = {}
+    seen: set[tuple[date, int]] = set()
+    for at, item, features in rows:
+        local = at.astimezone(ET)
+        key = (local.date(), item.id)
+        if key in seen:
+            continue
+        seen.add(key)
+        days.setdefault(local.date(), []).append({
+            "url": item.url,
+            "title": item.title,
+            "source": titles.get((features or {}).get("source_id"), item.site_domain),
+            "author": item.author,
+            "length": length_label(item),
+            "read_at": local,
+        })
+    return list(days.items())
+
+
+@router.get("/history", response_class=HTMLResponse)
+def history(request: Request, session: Session = Depends(get_db)):
+    days = read_history(session) if owner_of(request) else []
+    return render(request, "history.html", days=days)
 
 
 @router.get("/archive", response_class=HTMLResponse)
