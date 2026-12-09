@@ -6,7 +6,13 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import sessionmaker
 
-from newsletter.auth import SESSION_COOKIE, hash_password, make_session_token, sign_link
+from newsletter.auth import (
+    SESSION_COOKIE,
+    hash_password,
+    make_session_token,
+    sign_email_link,
+    sign_link,
+)
 from newsletter.clock import ET
 from newsletter.config import Settings
 from newsletter.models import Event, Impression, Issue, Item, Source
@@ -196,6 +202,30 @@ def test_click_redirects_and_logs_only_owner(web, owner, world, session):
     r = owner.get(f"/c/{token}", follow_redirects=False, headers={"User-Agent": "Mozilla/5.0 Safari"})
     assert r.status_code == 302
     assert n_events(session, "click") == 1
+
+
+def test_email_click_logs_read_without_cookie_and_shows_in_history(web, owner, world, session):
+    imp = world["imps"][("Tuesday", 1)]
+    r = web.get(f"/e/{sign_email_link(imp.id, 'link-secret')}", follow_redirects=False,
+                headers={"User-Agent": "Mozilla/5.0 Safari"})
+    assert r.status_code == 302 and r.headers["location"].startswith("https://")
+    assert n_events(session, "click") == 1
+    assert "Tuesday post 1" in owner.get("/history").text
+
+
+def test_email_click_ignores_scanners(web, world, session):
+    imp = world["imps"][("Tuesday", 1)]
+    r = web.get(f"/e/{sign_email_link(imp.id, 'link-secret')}", follow_redirects=False,
+                headers={"User-Agent": "Mozilla/5.0 (compatible; Proofpoint)"})
+    assert r.status_code == 302
+    assert n_events(session, "click") == 0
+
+
+def test_page_and_email_tokens_not_interchangeable(web, world, session):
+    imp = world["imps"][("Tuesday", 1)]
+    assert web.get(f"/e/{sign_link(imp.id, 'link-secret')}", follow_redirects=False).status_code == 404
+    assert web.get(f"/c/{sign_email_link(imp.id, 'link-secret')}", follow_redirects=False).status_code == 404
+    assert web.get("/e/not-a-token", follow_redirects=False).status_code == 404
 
 
 def test_click_bad_token_404(web, world):

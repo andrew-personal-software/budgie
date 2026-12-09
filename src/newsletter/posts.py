@@ -3,7 +3,7 @@ import math
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from newsletter.auth import sign_link
+from newsletter.auth import sign_email_link, sign_link
 from newsletter.feedback import current_thumbs
 from newsletter.models import Impression, Issue, Item, ItemSource, Source
 
@@ -19,7 +19,8 @@ def length_label(item: Item) -> str:
 
 
 def issue_posts(session: Session, issue: Issue, link_secret: str) -> list[dict]:
-    """The issue's posts in slot order, as the page and the email show them. `href` is relative."""
+    """The issue's posts in slot order, as the page and the email show them. `href` (page) and
+    `email_href` (email) are relative."""
     rows = session.execute(
         select(Impression, Item).join(Item, Item.id == Impression.item_id)
         .where(Impression.issue_id == issue.id).order_by(Impression.slot)
@@ -39,6 +40,7 @@ def issue_posts(session: Session, issue: Issue, link_secret: str) -> list[dict]:
         {
             "impression_id": imp.id,
             "href": f"/c/{sign_link(imp.id, link_secret)}",
+            "email_href": f"/e/{sign_email_link(imp.id, link_secret)}",
             "title": item.title,
             "source": titles.get(imp.features.get("source_id") or first_source.get(item.id), item.site_domain),
             "author": item.author,
