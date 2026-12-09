@@ -7,7 +7,12 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from newsletter.auth import (
-    SESSION_COOKIE, SESSION_MAX_AGE, check_session_token, make_session_token, unsign_link,
+    SESSION_COOKIE,
+    SESSION_MAX_AGE,
+    check_session_token,
+    make_session_token,
+    unsign_email_link,
+    unsign_link,
     verify_password,
 )
 from newsletter.clock import ET, go_live_at, issue_date_for
@@ -143,6 +148,19 @@ def click(token: str, request: Request, session: Session = Depends(get_db)):
         raise HTTPException(404)
     # Clicks count only with the owner's session cookie (not a bearer token).
     owner = check_session_token(request.cookies.get(SESSION_COOKIE), settings.session_secret)
+    return _redirect_click(request, session, impression_id, owner)
+
+
+@router.get("/e/{token}")
+def email_click(token: str, request: Request, session: Session = Depends(get_db)):
+    # Only the owner gets the email, so its signed links count as the owner's reads.
+    impression_id = unsign_email_link(token, request.app.state.settings.link_signing_secret)
+    if impression_id is None:
+        raise HTTPException(404)
+    return _redirect_click(request, session, impression_id, owner=True)
+
+
+def _redirect_click(request: Request, session: Session, impression_id: int, owner: bool) -> RedirectResponse:
     item = record_click(session, impression_id, request.headers.get("user-agent"), now_of(request), owner)
     if item is None:
         raise HTTPException(404)

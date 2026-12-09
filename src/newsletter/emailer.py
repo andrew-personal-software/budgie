@@ -41,8 +41,8 @@ def _thumbnail(href: str, src: str | None) -> str:
 
 
 def compose_daily_email(issue: Issue | None, posts: list[dict], base_url: str) -> tuple[str, str, str]:
-    """Returns (subject, text, html). The body is just the posts, each through its `/c/…` click
-    link, like the page. With no posts, it is one line that links the page."""
+    """Returns (subject, text, html). The body is just the posts, each through its `/e/…` email click
+    link, which logs the read. With no posts, it is one line that links the page."""
     root = base_url.rstrip("/")
     link = root + "/"
     if issue is None or issue.status != "ok":
@@ -52,10 +52,10 @@ def compose_daily_email(issue: Issue | None, posts: list[dict], base_url: str) -
         subject = "No new posts today"
         return subject, f"{subject}. {link}", f'<p>{subject}. <a href="{escape(link)}">{escape(link)}</a></p>'
     subject = "Today's 1 post is ready" if len(posts) == 1 else f"Today's {len(posts)} posts are ready"
-    text = "\n\n".join(f"{p['title']}\n{_meta(p)}\n{root}{p['href']}" for p in posts)
+    text = "\n\n".join(f"{p['title']}\n{_meta(p)}\n{root}{p['email_href']}" for p in posts)
     html = "".join(
-        f'<p>{_thumbnail(root + p["href"], p.get("thumbnail_url"))}'
-        f'<a href="{escape(root + p["href"])}">{escape(p["title"])}</a><br>'
+        f'<p>{_thumbnail(root + p["email_href"], p.get("thumbnail_url"))}'
+        f'<a href="{escape(root + p["email_href"])}">{escape(p["title"])}</a><br>'
         f'<span style="color:#5B6B7A">{escape(_meta(p))}</span></p>'
         for p in posts
     )

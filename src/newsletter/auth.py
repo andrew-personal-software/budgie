@@ -46,17 +46,27 @@ def check_session_token(token: str | None, secret: str) -> bool:
     return hmac.compare_digest(value, _SESSION_VALUE)
 
 
-def sign_link(impression_id: int, secret: str) -> str:
-    return Signer(secret, salt="nl-click").sign(str(impression_id)).decode()
+def sign_link(impression_id: int, secret: str, salt: str = "nl-click") -> str:
+    return Signer(secret, salt=salt).sign(str(impression_id)).decode()
 
 
-def unsign_link(token: str, secret: str) -> int | None:
+def unsign_link(token: str, secret: str, salt: str = "nl-click") -> int | None:
     if not secret:
         return None
     try:
-        return int(Signer(secret, salt="nl-click").unsign(token))
+        return int(Signer(secret, salt=salt).unsign(token))
     except (BadSignature, ValueError):
         return None
+
+
+# Email links carry their own signature: only the owner gets the email, so a click on one
+# counts as the owner's read even without the session cookie (e.g. a phone's mail app).
+def sign_email_link(impression_id: int, secret: str) -> str:
+    return sign_link(impression_id, secret, salt="nl-email-click")
+
+
+def unsign_email_link(token: str, secret: str) -> int | None:
+    return unsign_link(token, secret, salt="nl-email-click")
 
 
 class LoginLimiter:

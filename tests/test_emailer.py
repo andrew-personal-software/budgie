@@ -3,7 +3,7 @@ from html import escape
 
 import pytest
 
-from newsletter.auth import unsign_link
+from newsletter.auth import unsign_email_link
 from newsletter.config import Settings
 from newsletter.emailer import ResendSender, compose_daily_email, send_daily_email
 from newsletter.models import Impression, Issue
@@ -21,7 +21,7 @@ class FakeSender:
 
 
 def post(i, **kw):
-    return {"impression_id": i, "href": f"/c/tok{i}", "title": f"Post {i}", "source": "Blog",
+    return {"impression_id": i, "href": f"/c/tok{i}", "email_href": f"/e/tok{i}", "title": f"Post {i}", "source": "Blog",
             "author": None, "length": "3 min", "thumb": None, "is_teaser": False, **kw}
 
 
@@ -36,7 +36,7 @@ def test_ok_subjects(n, subject, now):
     assert got_subject == subject
     if n:  # no header line: posts come first
         assert subject not in body and subject not in html
-        assert body.splitlines()[0] == "Post 0" and html.startswith(f'<p><a href="{BASE}/c/tok0">')
+        assert body.splitlines()[0] == "Post 0" and html.startswith(f'<p><a href="{BASE}/e/tok0">')
 
 
 def test_no_posts_email_links_the_page(now):
@@ -50,10 +50,10 @@ def test_posts_link_like_the_page(now):
     issue = Issue(issue_date=DAY, built_at=now, status="ok")
     posts = [post(1, author="Jane Doe"), post(2, title="A <b> & c", is_teaser=True)]
     _, body, html = compose_daily_email(issue, posts, BASE + "/")
-    assert body == (f"Post 1\nBlog, Jane Doe, 3 min\n{BASE}/c/tok1\n\n"
-                    f"A <b> & c\nBlog, 3 min, subscribers only\n{BASE}/c/tok2")
-    assert f'<a href="{BASE}/c/tok1">Post 1</a>' in html
-    assert f'<a href="{BASE}/c/tok2">A &lt;b&gt; &amp; c</a>' in html
+    assert body == (f"Post 1\nBlog, Jane Doe, 3 min\n{BASE}/e/tok1\n\n"
+                    f"A <b> & c\nBlog, 3 min, subscribers only\n{BASE}/e/tok2")
+    assert f'<a href="{BASE}/e/tok1">Post 1</a>' in html
+    assert f'<a href="{BASE}/e/tok2">A &lt;b&gt; &amp; c</a>' in html
     assert "Blog, 3 min, subscribers only" in html
 
 
@@ -88,9 +88,9 @@ def test_send_daily_email_uses_today_issue(session, make_source, make_item, now)
     assert (to, subject) == ("me@example.com", "Today's 2 posts are ready")
     lines = text.splitlines()
     assert [lines[0], lines[4]] == ["First", "Second"]
-    tokens = [line.removeprefix(f"{BASE}/c/") for line in (lines[2], lines[6])]
+    tokens = [line.removeprefix(f"{BASE}/e/") for line in (lines[2], lines[6])]
     slots = {i.id: i.slot for i in session.query(Impression)}
-    assert [slots[unsign_link(t, "s")] for t in tokens] == [1, 2]
+    assert [slots[unsign_email_link(t, "s")] for t in tokens] == [1, 2]
 
 
 def test_resend_sender_payload(monkeypatch):
@@ -107,5 +107,5 @@ def test_video_shows_thumbnail_and_running_time(now):
     issue = Issue(issue_date=DAY, built_at=now, status="ok")
     thumb = "https://i.ytimg.com/vi/v1/mqdefault.jpg"
     _, body, html = compose_daily_email(issue, [post(1, length="15 min video", thumbnail_url=thumb)], BASE)
-    assert body == f"Post 1\nBlog, 15 min video\n{BASE}/c/tok1"
-    assert html.startswith(f'<p><a href="{BASE}/c/tok1"><img src="{thumb}"')
+    assert body == f"Post 1\nBlog, 15 min video\n{BASE}/e/tok1"
+    assert html.startswith(f'<p><a href="{BASE}/e/tok1"><img src="{thumb}"')
