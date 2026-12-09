@@ -273,3 +273,44 @@ def test_version_is_public(web):
 def test_missing_secrets_refuse_to_start(engine):
     with pytest.raises(ValueError):
         create_app(settings=Settings(), session_factory=sessionmaker(engine))
+
+
+def test_nav_has_history_between_today_and_archive(web):
+    text = web.get("/").text
+    assert text.index('href="/">Today') < text.index('href="/history">History') < text.index('href="/archive">Archive')
+
+
+def test_history_hidden_from_non_owner(web, world, session):
+    imp = world["imps"][("Tuesday", 1)]
+    session.add(Event(type="click", impression_id=imp.id, item_id=imp.item_id, issue_id=imp.issue_id,
+                      created_at=AFTER_LIVE, user_agent="ua"))
+    session.commit()
+    r = web.get("/history")
+    assert r.status_code == 200
+    assert "Tuesday post 1" not in r.text and "Log in" in r.text
+
+
+def test_history_empty(owner, world):
+    assert "Nothing read yet" in owner.get("/history").text
+
+
+def test_history_groups_reads_by_eastern_day(owner, world, session):
+    def click(label, slot, at):
+        imp = world["imps"][(label, slot)]
+        session.add(Event(type="click", impression_id=imp.id, item_id=imp.item_id, issue_id=imp.issue_id,
+                          created_at=at, user_agent="ua"))
+    # 23:30 ET on Oct 26 is already Oct 27 in UTC; it belongs to Monday.
+    click("Monday", 1, datetime(2026, 10, 26, 23, 30, tzinfo=ET))
+    click("Tuesday", 1, datetime(2026, 10, 27, 8, 0, tzinfo=ET))
+    click("Tuesday", 2, datetime(2026, 10, 27, 9, 15, tzinfo=ET))
+    click("Tuesday", 1, datetime(2026, 10, 27, 10, 0, tzinfo=ET))  # re-read: listed once
+    session.add(Event(type="page_view", issue_id=world["imps"][("Tuesday", 1)].issue_id,
+                      created_at=AFTER_LIVE, user_agent="ua"))
+    session.commit()
+    text = owner.get("/history").text
+    assert text.count("Tuesday post 1") == 1
+    assert "Monday post 2" not in text
+    tue, mon = text.index("Tuesday, October 27, 2026"), text.index("Monday, October 26, 2026")
+    assert tue < text.index("Tuesday post 1") < text.index("Tuesday post 2") < mon < text.index("Monday post 1")
+    assert "Fake Blog, Jane Doe, 5 min, read at" in text and ">10:00 AM</time>" in text
+    assert ">11:30 PM</time>" in text
