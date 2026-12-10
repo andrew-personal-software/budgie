@@ -122,3 +122,9 @@ def test_store_keeps_video_kind_and_media(session, make_source, now):
     session.commit(); session.expire_all()
     assert (item.kind, item.media) == ("video", media)
     assert item.canonical_url == "https://youtube.com/watch?v=v1"
+
+
+def test_store_strips_nul_characters(session, make_source, now):
+    # Postgres text rejects NUL, which scraped pages sometimes carry.
+    item = store_raw_item(session, make_source(), raw("https://a.com/nul", title="T\x00", text="a\x00 b", author="J\x00"), now)
+    assert (item.title, item.text, item.author) == ("T", "a b", "J")

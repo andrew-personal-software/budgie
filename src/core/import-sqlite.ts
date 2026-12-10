@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import type { Sql } from "./db";
 
@@ -18,13 +19,18 @@ const TABLES: Table[] = [
   { name: "ranker_models", cols: ["version", "trained_at", "n_labels", "metrics", "artifact_path"], kinds: { trained_at: "time", metrics: "json" } },
 ];
 
+// Postgres text and jsonb reject NUL; SQLite kept whatever was scraped.
+const noNul = (s: string) => s.replace(/\0/g, "");
+const json = (v: unknown) => JSON.parse(noNul(v as string).replace(/\\u0000/g, ""));
+
 function convert(kind: Kind | undefined, v: unknown): unknown {
-  if (v === null || v === undefined || !kind) return v ?? null;
+  if (v === null || v === undefined) return null;
+  if (!kind) return typeof v === "string" ? noNul(v) : v;
   switch (kind) {
     case "time": return `${v}+00`; // SQLAlchemy stored naive UTC
     case "bool": return Boolean(v);
-    case "json": return JSON.parse(v as string);
-    case "jsonOrNull": return JSON.parse(v as string);
+    case "json": return json(v);
+    case "jsonOrNull": return json(v);
     case "vector": {
       const b = v as Uint8Array;
       const f = new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength));
@@ -61,4 +67,12 @@ export async function importSqlite(file: string, db: Sql): Promise<Count[]> {
   } finally {
     src.close();
   }
+}
+
+/** Runs the import on a fresh schema (no items yet). Returns log lines; says so when the file is missing. */
+export async function importIfFresh(db: Sql, file: string): Promise<string[]> {
+  const [{ n }] = await db<{ n: number }[]>`SELECT count(*)::int AS n FROM items`;
+  if (n > 0) return [];
+  if (!existsSync(file)) return [`no SQLite at ${file}; import skipped`];
+  return (await importSqlite(file, db)).map((c) => `imported ${c.table}: ${c.postgres}`);
 }

@@ -64,3 +64,21 @@ test("refuses a non-empty schema", async () => {
   await importSqlite(file, t.db);
   await expect(importSqlite(file, t.db)).rejects.toThrow(/not empty/);
 });
+
+test("strips NUL characters, which Postgres text and jsonb reject", async () => {
+  const file = makeSqlite();
+  const s = new DatabaseSync(file);
+  s.prepare("UPDATE items SET text = ?, title = ?, media = ?").run("a\u0000b", "T\u0000", '{"x": "y\\u0000"}');
+  s.close();
+  await importSqlite(file, t.db);
+  const [item] = await t.db`SELECT text, title, media FROM items`;
+  expect(item).toEqual({ text: "ab", title: "T", media: { x: "y" } });
+});
+
+test("the first migrate says when there is no SQLite file to import", async () => {
+  const { importIfFresh } = await import("./import-sqlite");
+  expect(await importIfFresh(t.db, "/nonexistent/newsletter.sqlite")).toEqual(["no SQLite at /nonexistent/newsletter.sqlite; import skipped"]);
+  const lines = await importIfFresh(t.db, makeSqlite());
+  expect(lines[0]).toBe("imported sources: 1");
+  expect(await importIfFresh(t.db, makeSqlite())).toEqual([]);
+});

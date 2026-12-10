@@ -1,4 +1,5 @@
 import logging
+from dataclasses import replace
 from datetime import UTC, datetime
 from urllib.parse import urlsplit
 
@@ -32,7 +33,13 @@ def _canonical(raw: RawItem) -> str:
     return canonicalize_url(raw.url, link)
 
 
+def _no_nul(s: str | None) -> str | None:
+    return s.replace("\x00", "") if s else s
+
+
 def _store(session: Session, source: Source, raw: RawItem, now: datetime) -> tuple[Item, bool]:
+    # Postgres text rejects NUL, which scraped pages sometimes carry.
+    raw = replace(raw, url=_no_nul(raw.url), title=_no_nul(raw.title), text=_no_nul(raw.text), author=_no_nul(raw.author))
     canonical = _canonical(raw)
     key = dedup_key(raw.title, raw.author)
     item = session.scalar(select(Item).where(Item.canonical_url == canonical))
