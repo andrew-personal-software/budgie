@@ -13,7 +13,7 @@ A hawk podman app (like dodo) on the mini PC, served to the tailnet only at `htt
   - `ingest` at 06:00 and 18:00: subscribes to new `sources.yaml` entries, then fetches every active source.
   - `build` at 06:30: builds today's issue.
   - `email` at 07:00: builds the issue first if it is missing, then sends. It sends nothing outside 07:00–08:00 (for example after a late boot).
-- **Python, for now:** the jobs and source discovery still run the Python CLI (`src/newsletter`), from `/app/.venv` in the same image. They move to TypeScript one by one.
+- **Python, for now:** `ingest` and source discovery still run the Python CLI (`src/newsletter`), from `/app/.venv` in the same image. `build` and `email` run `node dist/jobs.js`.
 - **Migrate:** each deploy runs `node dist/migrate.js`. On the first deploy it also copies `/data/newsletter.sqlite` (the old DB) into Postgres.
 - **Backups:** hawk dumps the schema at 03:15 and before each migrate, in `/var/backups/budgie`.
 

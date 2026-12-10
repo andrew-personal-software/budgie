@@ -3,8 +3,8 @@
   "migrate": ["node", "dist/migrate.js"],
   "jobs": {
     "ingest": { "command": ["/app/.venv/bin/newsletter", "ingest", "--seed", "/app/sources.yaml"], "schedule": "*-*-* 06,18:00:00 America/New_York" },
-    "build": { "command": ["/app/.venv/bin/newsletter", "build"], "schedule": "*-*-* 06:30:00 America/New_York" },
-    "email": { "command": ["/app/.venv/bin/newsletter", "email", "--job"], "schedule": "*-*-* 07:00:00 America/New_York" }
+    "build": { "command": ["node", "dist/jobs.js", "build"], "schedule": "*-*-* 06:30:00 America/New_York" },
+    "email": { "command": ["node", "dist/jobs.js", "email", "--job"], "schedule": "*-*-* 07:00:00 America/New_York" }
   },
   "env": { "NODE_ENV": "production" },
   "envFiles": ["/etc/budgie/budgie.env"],
