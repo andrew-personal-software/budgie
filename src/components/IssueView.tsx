@@ -16,8 +16,8 @@ export function IssueView({ issue, posts, owner }: { issue: Issue | null; posts:
       {posts.length > 0 && (
         <ol className="m-0 list-none p-0">
           {posts.map((p) => (
-            <li key={p.impressionId} className={`grid grid-cols-[1fr_auto] items-start gap-x-4 gap-y-[.35rem] py-4 ${listItem}`}>
-              <h2 className="m-0 text-[1.22rem] leading-[1.35] font-medium">
+            <li key={p.impressionId} className={`grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 gap-y-[.35rem] py-4 ${listItem}`}>
+              <h2 className="m-0 text-[1.22rem] leading-[1.35] font-medium wrap-break-word">
                 <a href={p.href} className="no-underline underline-offset-[3px] visited:text-muted hover:underline">
                   {p.title}
                 </a>

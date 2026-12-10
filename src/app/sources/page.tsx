@@ -17,13 +17,13 @@ export default async function Sources() {
       {sources.length ? (
         <ul className="m-0 list-none p-0">
           {sources.map((s) => (
-            <li key={s.id} className={`grid grid-cols-[1fr_auto] gap-x-4 gap-y-[.2rem] py-[.8rem] ${listItem}`}>
+            <li key={s.id} className={`grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-[.2rem] py-[.8rem] ${listItem}`}>
               <strong className="text-[1.1rem] font-medium">{s.title}</strong>
               <small className="col-start-1 text-muted">
                 {s.site_domain}, {s.adapter === "rss" ? "feed" : s.adapter},{" "}
                 {s.last_fetched_at ? `checked ${checked.format(s.last_fetched_at)} UTC` : "not checked yet"}
               </small>
-              {owner && s.last_error && <small className="col-start-1 break-words text-brick">{s.last_error}</small>}
+              {owner && s.last_error && <small className="col-start-1 wrap-anywhere text-brick">{s.last_error}</small>}
               {owner && <Unsubscribe id={s.id} />}
             </li>
           ))}

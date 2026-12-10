@@ -66,3 +66,10 @@ test("email links made by Python still redirect and log a read", async () => {
   const bad = await email.GET(new Request("http://x"), { params: Promise.resolve({ token: "1.nope" }) });
   expect(bad.status).toBe(404);
 });
+
+test("ids beyond int32 are unknown, not errors", async () => {
+  expect((await feedback.POST(req("/api/feedback", owner, { impression_id: 99999999999, value: "up" }))).status).toBe(404);
+  const del = await import("./sources/[id]/route");
+  const r = await del.DELETE(new Request("http://x", { method: "DELETE", headers: owner, body: "{}" }), { params: Promise.resolve({ id: "99999999999" }) });
+  expect(r.status).toBe(404);
+});

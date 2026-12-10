@@ -82,3 +82,13 @@ test("the first migrate says when there is no SQLite file to import", async () =
   expect(lines[0]).toBe("imported sources: 1");
   expect(await importIfFresh(t.db, makeSqlite())).toEqual([]);
 });
+
+test("keeps microseconds", async () => {
+  const file = makeSqlite();
+  const s = new DatabaseSync(file);
+  s.prepare("UPDATE events SET created_at = '2026-12-08 12:01:02.123456'").run();
+  s.close();
+  await importSqlite(file, t.db);
+  const [e] = await t.db`SELECT created_at::text AS at FROM events`;
+  expect(e.at).toBe("2026-12-08 12:01:02.123456+00");
+});

@@ -52,8 +52,11 @@ export async function importSqlite(file: string, db: Sql): Promise<Count[]> {
       for (const { name, cols, kinds = {}, identity } of TABLES) {
         const rows = (src.prepare(`SELECT ${cols.join(", ")} FROM ${name} ORDER BY rowid`).all() as Record<string, unknown>[])
           .map((r) => Object.fromEntries(cols.map((c) => [c, convert(kinds[c], r[c])])));
+        // Rows go in as one JSON value, so Postgres parses each timestamp itself and keeps its microseconds
+        // (postgres.js would send them through a JS Date, which has milliseconds only).
         for (let i = 0; i < rows.length; i += 500) {
-          await t`INSERT INTO ${t(name)} ${t(rows.slice(i, i + 500) as Record<string, string>[], ...cols)}`;
+          await t`INSERT INTO ${t(name)} (${t(cols)})
+            SELECT ${t(cols)} FROM json_populate_recordset(NULL::${t(name)}, ${t.json(rows.slice(i, i + 500) as never)}::json)`;
         }
         const [{ n: got }] = await t<{ n: number }[]>`SELECT count(*)::int AS n FROM ${t(name)}`;
         counts.push({ table: name, sqlite: rows.length, postgres: got });

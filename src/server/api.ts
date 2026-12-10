@@ -22,3 +22,6 @@ export async function body<T>(req: Request, check: (v: Record<string, unknown>) 
 }
 
 export const urlBody = (v: Record<string, unknown>) => (typeof v.url === "string" ? { url: v.url } : null);
+
+/** Postgres integer ids are int32; a larger number names nothing. */
+export const isId = (n: number) => Number.isInteger(n) && n >= 1 && n <= 2147483647;
