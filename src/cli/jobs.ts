@@ -1,15 +1,24 @@
+import { createInterface } from "node:readline";
+import { hashPassword } from "../core/auth";
 import { issueDateFor } from "../core/clock";
-import { connect } from "../core/db";
+import { connect, type Sql } from "../core/db";
 import { type EmailConfig, emailJob, resendSender, sendDailyEmail } from "../core/email";
 import { PoliteClient } from "../core/ingest/http";
 import { ingestAll } from "../core/ingest/pipeline";
 import { defaultAdapters, preview, seedFromYaml, subscribe } from "../core/ingest/sources";
+import { createTicket, pendingTicket, probe, SPARROW_PROJECT, trackPending } from "../core/ingest/triage";
 import { buildIssue } from "../core/issue";
-import { parity, report } from "../core/parity";
-import { readFileSync } from "node:fs";
 
-// The hawk timers and hand runs: `node dist/jobs.js <command>`. preview and subscribe print JSON.
-const USAGE = "usage: jobs.js build [--date YYYY-MM-DD] | email [--job] | ingest [--seed sources.yaml] | seed sources.yaml | preview URL | subscribe URL | parity [--limit 200] [--urls FILE]";
+// The hawk timers and hand runs: `node dist/jobs.js <command>` (on the laptop: `pnpm budgie <command>`).
+const USAGE = `usage: jobs.js <command>
+  build [--date YYYY-MM-DD]     build an issue (safe to re-run; replaces a failed one)
+  email [--job]                 send today's email (--job: the timer; builds a missing issue, sends only 07:00-08:00 ET)
+  ingest [--seed sources.yaml]  fetch new posts (--seed: first subscribe to new entries, without reactivating)
+  seed sources.yaml             subscribe to every entry (brings back unsubscribed sources)
+  preview URL | subscribe URL   find a source's feed, or subscribe to it (JSON out)
+  ticket URL... [--sources sources.yaml] [--project BUDGIE] [--parent BUDGIE-N] [--sparrow sparrow]
+                                file a Sparrow task for each URL no adapter can read, and add it to pending:
+  hash-password                 print a hash for APP_PASSWORD_HASH`;
 
 function env(name: string): string {
   const v = process.env[name];
@@ -17,63 +26,103 @@ function env(name: string): string {
   return v;
 }
 
-async function main(argv: string[]): Promise<number> {
-  const [cmd, ...rest] = argv;
+/** Reads a line from the terminal without echoing it. */
+function askHidden(prompt: string): Promise<string> {
+  const rl = createInterface({ input: process.stdin, output: process.stdout, terminal: true });
+  const out = rl as unknown as { _writeToOutput: (s: string) => void; output: NodeJS.WriteStream };
+  process.stdout.write(prompt);
+  out._writeToOutput = () => {};
+  return new Promise((resolve) => rl.question("", (answer) => {
+    rl.close();
+    process.stdout.write("\n");
+    resolve(answer);
+  }));
+}
+
+async function ticket(args: string[]): Promise<number> {
+  const opt = (name: string, fallback: string) => (args.includes(name) ? args[args.indexOf(name) + 1] : fallback);
+  const valued = new Set(["--sources", "--project", "--parent", "--sparrow"]);
+  const urls = args.filter((a, i) => !a.startsWith("--") && !valued.has(args[i - 1]));
+  const sources = opt("--sources", "sources.yaml");
+  const sparrow = opt("--sparrow", process.env.SPARROW_BIN ?? "sparrow");
+  const client = new PoliteClient();
+  const adapters = defaultAdapters();
+  for (const url of urls) {
+    const existing = pendingTicket(sources, url);
+    if (existing) {
+      console.log(`skip    ${url} (already pending: ${existing})`);
+      continue;
+    }
+    const result = await probe(url, client, adapters);
+    if (result.found) {
+      console.log(`found   ${url} -> ${result.found.adapter}: ${result.found.title} (not ticketed; add it to sources)`);
+      continue;
+    }
+    const key = await createTicket(result, opt("--project", SPARROW_PROJECT), sparrow, args.includes("--parent") ? opt("--parent", "") : null);
+    trackPending(sources, url, key);
+    console.log(`ticket  ${url} -> ${key} (added to pending in ${sources})`);
+  }
+  return 0;
+}
+
+async function withDb(cmd: string, rest: string[], sql: Sql): Promise<number> {
   const flag = (name: string) => rest.includes(name);
   const value = (name: string) => rest[rest.indexOf(name) + 1];
   const now = new Date();
+  if (cmd === "build") {
+    const day = flag("--date") ? value("--date") : issueDateFor(now);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day ?? "")) throw new Error(USAGE);
+    const issue = await buildIssue(sql, day, now);
+    console.log(`issue ${issue.issue_date}: ${issue.status}${issue.error ? " " + issue.error : ""}`);
+    return issue.status === "ok" ? 0 : 1;
+  }
+  if (cmd === "email") {
+    const send = resendSender(env("RESEND_API_KEY"), env("EMAIL_FROM"));
+    const cfg: EmailConfig = { baseUrl: env("BASE_URL"), linkSecret: env("LINK_SIGNING_SECRET"), emailTo: env("EMAIL_TO") };
+    const subject = flag("--job") ? await emailJob(sql, now, send, cfg) : await sendDailyEmail(sql, issueDateFor(now), send, cfg);
+    console.log(subject ?? "outside the 07:00-08:00 ET window; not sent");
+    return 0;
+  }
+  if (cmd === "ingest" || cmd === "seed") {
+    const client = new PoliteClient();
+    const adapters = defaultAdapters();
+    const path = cmd === "seed" ? rest[0] : flag("--seed") ? value("--seed") : null;
+    if (cmd === "seed" && !path) throw new Error(USAGE);
+    if (path) {
+      const seeded = await seedFromYaml(sql, path, client, adapters, now, cmd === "seed");
+      for (const [url, s] of seeded) console.log(s ? `ok      ${url} -> ${s.adapter}: ${s.title}` : `FAILED  ${url} (no feed found)`);
+      if (cmd === "seed") return seeded.every(([, s]) => s) ? 0 : 1;
+    }
+    const results = await ingestAll(sql, client, new Map(adapters.map((a) => [a.name, a])), now);
+    const titles = new Map((await sql<{ id: number; title: string }[]>`SELECT id, title FROM sources`).map((r) => [r.id, r.title]));
+    for (const [id, r] of results) console.log(`${typeof r === "number" ? "ok     " : "FAILED "} ${titles.get(id)}: ${r}`);
+    return [...results.values()].every((r) => typeof r === "number") ? 0 : 1;
+  }
+  if (cmd === "subscribe" && rest[0]) {
+    const s = await subscribe(sql, rest[0], new PoliteClient(), defaultAdapters(), now);
+    console.log(JSON.stringify(s ? { id: s.id, title: s.title } : null));
+    return 0;
+  }
+  console.error(USAGE);
+  return 2;
+}
+
+async function main([cmd, ...rest]: string[]): Promise<number> {
+  if (cmd === "ticket") return ticket(rest);
+  if (cmd === "hash-password") {
+    const pw = await askHidden("Password: ");
+    if (!pw) throw new Error("empty password");
+    console.log(hashPassword(pw));
+    return 0;
+  }
+  if (cmd === "preview" && rest[0]) {
+    const cfg = await preview(rest[0], new PoliteClient(), defaultAdapters());
+    console.log(JSON.stringify(cfg ? { found: true, adapter: cfg.adapter, title: cfg.title, site_domain: cfg.siteDomain, preview_titles: cfg.previewTitles } : { found: false }));
+    return 0;
+  }
   const sql = connect();
   try {
-    if (cmd === "build") {
-      const day = flag("--date") ? value("--date") : issueDateFor(now);
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(day ?? "")) throw new Error(USAGE);
-      const issue = await buildIssue(sql, day, now);
-      console.log(`issue ${issue.issue_date}: ${issue.status}${issue.error ? " " + issue.error : ""}`);
-      return issue.status === "ok" ? 0 : 1;
-    }
-    if (cmd === "email") {
-      const send = resendSender(env("RESEND_API_KEY"), env("EMAIL_FROM"));
-      const cfg: EmailConfig = { baseUrl: env("BASE_URL"), linkSecret: env("LINK_SIGNING_SECRET"), emailTo: env("EMAIL_TO") };
-      const subject = flag("--job") ? await emailJob(sql, now, send, cfg) : await sendDailyEmail(sql, issueDateFor(now), send, cfg);
-      console.log(subject ?? "outside the 07:00-08:00 ET window; not sent");
-      return 0;
-    }
-    if (cmd === "ingest" || cmd === "seed") {
-      const client = new PoliteClient();
-      const adapters = defaultAdapters();
-      const path = cmd === "seed" ? rest[0] : flag("--seed") ? value("--seed") : null;
-      if (cmd === "seed" && !path) throw new Error(USAGE);
-      if (path) {
-        const seeded = await seedFromYaml(sql, path, client, adapters, now, cmd === "seed");
-        for (const [url, s] of seeded) console.log(s ? `ok      ${url} -> ${s.adapter}: ${s.title}` : `FAILED  ${url} (no feed found)`);
-        if (cmd === "seed") return seeded.every(([, s]) => s) ? 0 : 1;
-      }
-      const results = await ingestAll(sql, client, new Map(adapters.map((a) => [a.name, a])), now);
-      const titles = new Map((await sql<{ id: number; title: string }[]>`SELECT id, title FROM sources`).map((r) => [r.id, r.title]));
-      for (const [id, r] of results) console.log(`${typeof r === "number" ? "ok     " : "FAILED "} ${titles.get(id)}: ${r}`);
-      return [...results.values()].every((r) => typeof r === "number") ? 0 : 1;
-    }
-    if (cmd === "preview" && rest[0]) {
-      const cfg = await preview(rest[0], new PoliteClient(), defaultAdapters());
-      console.log(JSON.stringify(cfg ? { found: true, adapter: cfg.adapter, title: cfg.title, site_domain: cfg.siteDomain, preview_titles: cfg.previewTitles } : { found: false }));
-      return 0;
-    }
-    if (cmd === "subscribe" && rest[0]) {
-      const s = await subscribe(sql, rest[0], new PoliteClient(), defaultAdapters(), now);
-      console.log(JSON.stringify(s ? { id: s.id, title: s.title } : null));
-      return 0;
-    }
-    if (cmd === "parity") {
-      // Python and TypeScript extraction on the same pages: the recent article URLs, or one URL per line in --urls.
-      const urls = flag("--urls")
-        ? readFileSync(value("--urls"), "utf8").split("\n").map((l) => l.trim()).filter(Boolean)
-        : (await sql<{ url: string }[]>`SELECT url FROM items WHERE kind = 'article' ORDER BY id DESC LIMIT ${Number(flag("--limit") ? value("--limit") : 200)}`).map((r) => r.url);
-      const python = process.env.BUDGIE_PYTHON ?? "/app/.venv/bin/newsletter";
-      process.stdout.write(report(await parity(urls, new PoliteClient(), python)));
-      return 0;
-    }
-    console.error(USAGE);
-    return 2;
+    return await withDb(cmd, rest, sql);
   } finally {
     await sql.end();
   }
