@@ -1,0 +1,54 @@
+import { goLiveAt } from "./clock";
+import type { Db } from "./db";
+
+const SCANNER_UA_MARKERS = ["bot", "crawler", "spider", "preview", "safelinks", "proofpoint", "mimecast", "barracuda"];
+const CLICK_GRACE_MS = 30_000;
+export type ThumbValue = "up" | "down" | "clear";
+export const THUMB_VALUES: ThumbValue[] = ["up", "down", "clear"];
+
+/** Current thumb per item ("up"/"down"): the latest thumb event wins, clears are omitted. */
+export async function latestThumbs(db: Db, itemIds?: number[]): Promise<Map<number, "up" | "down">> {
+  if (itemIds && !itemIds.length) return new Map();
+  const rows = await db<{ item_id: number; type: string }[]>`
+    SELECT DISTINCT ON (item_id) item_id, type FROM events
+    WHERE type IN ('thumb_up', 'thumb_down', 'thumb_clear') AND item_id IS NOT NULL
+      ${itemIds ? db`AND item_id = ANY(${itemIds}::int[])` : db``}
+    ORDER BY item_id, created_at DESC, id DESC`;
+  const out = new Map<number, "up" | "down">();
+  for (const r of rows) if (r.type !== "thumb_clear") out.set(r.item_id, r.type === "thumb_up" ? "up" : "down");
+  return out;
+}
+
+type Impression = { id: number; item_id: number; issue_id: number };
+
+/** Returns the item's thumb after this one, or undefined for an unknown impression. */
+export async function recordThumb(db: Db, impressionId: number, value: ThumbValue, ua: string | null, now: Date) {
+  const [imp] = await db<Impression[]>`SELECT id, item_id, issue_id FROM impressions WHERE id = ${impressionId}`;
+  if (!imp) return undefined;
+  await db`INSERT INTO events (type, impression_id, item_id, issue_id, created_at, user_agent)
+    VALUES (${"thumb_" + value}, ${imp.id}, ${imp.item_id}, ${imp.issue_id}, ${now}, ${ua})`;
+  return (await latestThumbs(db, [imp.item_id])).get(imp.item_id) ?? null;
+}
+
+export function isScanner(ua: string | null | undefined): boolean {
+  const s = (ua ?? "").toLowerCase();
+  return !s || SCANNER_UA_MARKERS.some((m) => s.includes(m));
+}
+
+/** The clicked item's URL. Logs the click only for the owner, a real browser, and not within 30 s of go-live. */
+export async function recordClick(db: Db, impressionId: number, ua: string | null, now: Date, owner: boolean) {
+  const [row] = await db<(Impression & { url: string; issue_date: string })[]>`
+    SELECT m.id, m.item_id, m.issue_id, i.url, s.issue_date::text AS issue_date
+    FROM impressions m JOIN items i ON i.id = m.item_id JOIN issues s ON s.id = m.issue_id
+    WHERE m.id = ${impressionId}`;
+  if (!row) return null;
+  if (owner && !isScanner(ua) && now.getTime() >= goLiveAt(row.issue_date).getTime() + CLICK_GRACE_MS) {
+    await db`INSERT INTO events (type, impression_id, item_id, issue_id, created_at, user_agent)
+      VALUES ('click', ${row.id}, ${row.item_id}, ${row.issue_id}, ${now}, ${ua})`;
+  }
+  return { url: row.url };
+}
+
+export async function recordPageView(db: Db, issueId: number, ua: string | null, now: Date): Promise<void> {
+  await db`INSERT INTO events (type, issue_id, created_at, user_agent) VALUES ('page_view', ${issueId}, ${now}, ${ua})`;
+}
