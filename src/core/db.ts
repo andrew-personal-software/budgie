@@ -103,7 +103,6 @@ export function connect(url = dbUrl(), schema = process.env.DATABASE_URL ? undef
   return postgres(url, {
     max: 5,
     onnotice: () => {},
-    types: { bigint: postgres.BigInt },
     transform: { undefined: null },
     connection: { TimeZone: "UTC", ...(schema ? { search_path: `${schema}, public` } : {}) },
   });
