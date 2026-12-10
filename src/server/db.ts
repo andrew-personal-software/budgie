@@ -6,3 +6,8 @@ const g = globalThis as { budgieDb?: Sql };
 export function db(): Sql {
   return (g.budgieDb ??= connect());
 }
+
+/** Tests point the routes at their own schema. */
+export function setDb(sql: Sql): void {
+  g.budgieDb = sql;
+}
