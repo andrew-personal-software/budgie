@@ -43,3 +43,23 @@ test("teasers", () => {
 test("no date metadata means no date", () => {
   expect(extractPage("<html><body><article><p>Just text.</p></article></body></html>", "https://a.dev/p").publishedAt).toBeNull();
 });
+
+test("authors are joined with semicolons, without titles or emails", async () => {
+  const { cleanAuthors } = await import("./extract");
+  expect(cleanAuthors(["Henrik (Henok) Lindström (PM), Divita Vohra and Sam Kronick <>"])).toBe("Henrik Lindström; Divita Vohra; Sam Kronick");
+  expect(cleanAuthors(["", " "])).toBeNull();
+});
+
+test("dates the page shows: <time>, a date element, or the URL", () => {
+  const at = (html: string, url = "https://a.dev/p") => extractPage(`<html><body><article><p>Text.</p>${html}</article></body></html>`, url).publishedAt?.toISOString();
+  expect(at('<time datetime="2026-12-09">December 9</time>')).toBe("2026-12-09T00:00:00.000Z");
+  expect(at('<div class="post-date">Nov 19, 2026</div>')).toBe("2026-11-19T00:00:00.000Z");
+  expect(at("", "https://a.dev/2026/10/11/picks/")).toBe("2026-10-11T00:00:00.000Z");
+});
+
+test("URL dates with dashes; tag lines are not authors", async () => {
+  const { cleanAuthors } = await import("./extract");
+  expect(extractPage("<html><body><p>Text.</p></body></html>", "https://www.beren.io/2026-12-01-Editable-Minds/").publishedAt?.toISOString())
+    .toBe("2026-12-01T00:00:00.000Z");
+  expect(cleanAuthors(["#rss · #atom · #feeds"])).toBeNull();
+});

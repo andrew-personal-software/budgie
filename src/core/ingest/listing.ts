@@ -1,5 +1,5 @@
 import { type Adapter, capSeen, FIRST_RUN_LIMIT, type FetchResult, type Options, type RawItem, type SourceConfig } from "./base";
-import { type Extracted, fetchAndExtract, parseDatetime, parseDocument } from "./extract";
+import { type Extracted, fetchAndExtract, parseDatetime, parseDocument, textDate } from "./extract";
 import { FetchError, type PoliteClient, raiseForStatus, type Resp } from "./http";
 import { domainOf, slugTitle } from "./urls";
 
@@ -10,9 +10,6 @@ const CHROME_TAGS = new Set(["NAV", "HEADER", "FOOTER", "ASIDE", "DIALOG", "MENU
 const CHROME_ROLES = new Set(["navigation", "menu", "menubar", "tree", "banner", "contentinfo"]);
 const PAGINATION = /\/page\/\d+\/?$/;
 const ASSET = /\.(xml|rss|pdf|png|jpe?g|gif|svg|webp|zip)$/i;
-const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
-const MONTH_DATE = /(?<![A-Za-z])(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.? (\d{1,2}), (\d{4})\b/;
-const ISO_DATE = /(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)/;
 const MAX_CARD_DEPTH = 8;
 
 export type PostLink = { url: string; text: string; publishedAt: Date | null };
@@ -40,17 +37,6 @@ function itertext(el: Node): string {
   };
   walk(el);
   return parts.join(" ").split(/\s+/).filter(Boolean).join(" ");
-}
-
-function textDate(text: string): Date | null {
-  const m = MONTH_DATE.exec(text);
-  if (m) {
-    const [y, mo, d] = [Number(m[3]), MONTHS.indexOf(m[1].toLowerCase()), Number(m[2])];
-    const date = new Date(Date.UTC(y, mo, d));
-    return date.getUTCMonth() === mo && date.getUTCDate() === d ? date : null;
-  }
-  const iso = ISO_DATE.exec(text);
-  return iso ? parseDatetime(iso[0]) : null;
 }
 
 /** The date in the post's card: the largest ancestor of `a` that links to no other post, from <time datetime>, then its text. */

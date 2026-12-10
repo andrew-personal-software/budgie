@@ -18,6 +18,7 @@ from newsletter.db import sessionmaker_for
 from newsletter.emailer import ResendSender, Sender, send_daily_email
 from newsletter.http import PoliteClient
 from newsletter.ingest.base import default_adapters
+from newsletter.ingest.extract import extract_page, word_count
 from newsletter.ingest.pipeline import ingest_all
 from newsletter.ingest.sources import preview, seed_from_yaml, subscribe
 from newsletter.models import Issue, Source
@@ -48,6 +49,7 @@ def _parser() -> argparse.ArgumentParser:
         c = sub.add_parser(name, help=f"{name} a source URL (for the web app)")
         c.add_argument("url")
         c.add_argument("--json", action="store_true", required=True)
+    sub.add_parser("extract-json", help="extract each saved page in a manifest (for the parity report)").add_argument("manifest", type=Path)
     sub.add_parser("hash-password", help="print a hash for APP_PASSWORD_HASH")
     t = sub.add_parser("ticket", help="file a Sparrow task for each URL no adapter can read, and track it as pending")
     t.add_argument("urls", nargs="+")
@@ -81,6 +83,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.cmd == "ticket":
         return _ticket(args)
+    if args.cmd == "extract-json":
+        return _extract_json(args.manifest)
 
     settings = get_settings()
     now = datetime.now(UTC)
@@ -128,6 +132,16 @@ def main(argv: list[str] | None = None) -> int:
                 print(send_daily_email(session, issue_date_for(now), sender, settings))
         return 0
     return 2
+
+
+def _extract_json(manifest: Path) -> int:
+    out = {}
+    for page in json.loads(manifest.read_text()):
+        ex = extract_page(Path(page["file"]).read_text(errors="replace"), page["url"])
+        out[page["url"]] = {"title": ex.title, "author": ex.author, "word_count": word_count(ex.text),
+                            "published_at": ex.published_at.isoformat() if ex.published_at else None}
+    print(json.dumps(out))
+    return 0
 
 
 def _ticket(args) -> int:

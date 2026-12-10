@@ -5,9 +5,11 @@ import { PoliteClient } from "../core/ingest/http";
 import { ingestAll } from "../core/ingest/pipeline";
 import { defaultAdapters, preview, seedFromYaml, subscribe } from "../core/ingest/sources";
 import { buildIssue } from "../core/issue";
+import { parity, report } from "../core/parity";
+import { readFileSync } from "node:fs";
 
 // The hawk timers and hand runs: `node dist/jobs.js <command>`. preview and subscribe print JSON.
-const USAGE = "usage: jobs.js build [--date YYYY-MM-DD] | email [--job] | ingest [--seed sources.yaml] | seed sources.yaml | preview URL | subscribe URL";
+const USAGE = "usage: jobs.js build [--date YYYY-MM-DD] | email [--job] | ingest [--seed sources.yaml] | seed sources.yaml | preview URL | subscribe URL | parity [--limit 200] [--urls FILE]";
 
 function env(name: string): string {
   const v = process.env[name];
@@ -59,6 +61,15 @@ async function main(argv: string[]): Promise<number> {
     if (cmd === "subscribe" && rest[0]) {
       const s = await subscribe(sql, rest[0], new PoliteClient(), defaultAdapters(), now);
       console.log(JSON.stringify(s ? { id: s.id, title: s.title } : null));
+      return 0;
+    }
+    if (cmd === "parity") {
+      // Python and TypeScript extraction on the same pages: the recent article URLs, or one URL per line in --urls.
+      const urls = flag("--urls")
+        ? readFileSync(value("--urls"), "utf8").split("\n").map((l) => l.trim()).filter(Boolean)
+        : (await sql<{ url: string }[]>`SELECT url FROM items WHERE kind = 'article' ORDER BY id DESC LIMIT ${Number(flag("--limit") ? value("--limit") : 200)}`).map((r) => r.url);
+      const python = process.env.BUDGIE_PYTHON ?? "/app/.venv/bin/newsletter";
+      process.stdout.write(report(await parity(urls, new PoliteClient(), python)));
       return 0;
     }
     console.error(USAGE);

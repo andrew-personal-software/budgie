@@ -3,7 +3,11 @@ import { parseHTML } from "linkedom";
 import { FetchError, type PoliteClient, raiseForStatus } from "./http";
 
 const TEASER_MARKERS = ['"audience":"only_paid"', 'class="paywall', "Member-only story"];
-const DATE_META = ["article:published_time", "og:article:published_time", "datePublished"];
+const DATE_META = ["article:published_time", "og:article:published_time", "datePublished", "date", "dc.date", "DC.date.issued", "pubdate", "publish-date", "parsely-pub-date", "sailthru.date"];
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+const MONTH_DATE = /(?<![A-Za-z])(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.? (\d{1,2}), (\d{4})\b/;
+const ISO_DATE = /(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)/;
+const URL_DATE = /\/(20\d{2})[/-](\d{2})[/-](\d{2})[/-]/;
 const BLOCKS = "p,div,li,h1,h2,h3,h4,h5,h6,blockquote,pre,tr,section,article,br";
 
 export type Extracted = {
@@ -29,6 +33,27 @@ export function parseDatetime(value: string | null | undefined): Date | null {
   if (!m) return null;
   const d = new Date(m[1] ? v.replace(" ", "T") : v.length === 10 ? `${v}T00:00:00Z` : `${v.replace(" ", "T")}Z`);
   return Number.isNaN(d.getTime()) ? null : d;
+}
+
+/** A date written in text: "Oct 2, 2026", "October 2, 2026" or "2026-10-02". */
+export function textDate(text: string): Date | null {
+  const m = MONTH_DATE.exec(text);
+  if (m) {
+    const [y, mo, d] = [Number(m[3]), MONTHS.indexOf(m[1].toLowerCase()), Number(m[2])];
+    const date = new Date(Date.UTC(y, mo, d));
+    return date.getUTCMonth() === mo && date.getUTCDate() === d ? date : null;
+  }
+  const iso = ISO_DATE.exec(text);
+  return iso ? parseDatetime(iso[0]) : null;
+}
+
+/** "A, B and C (Title) <a@b.c>" → "A; B; C": people joined the way the Python app stored them. */
+export function cleanAuthors(names: string[]): string | null {
+  const out = names
+    .flatMap((n) => n.replace(/<[^>]*>|\([^)]*\)/g, " ").split(/\s*(?:[,;&|]|\band\b)\s*/))
+    .map((n) => n.split(/\s+/).filter(Boolean).join(" "))
+    .filter((n) => n && !n.startsWith("#")); // "#ai · #games" is a tag line, not a byline
+  return out.length ? [...new Set(out)].join("; ") : null;
 }
 
 export function parseDocument(html: string) {
@@ -60,10 +85,25 @@ function ldAuthor(nodes: Record<string, unknown>[]): string | null {
   for (const n of nodes) {
     const a = n.author;
     const list = Array.isArray(a) ? a : a ? [a] : [];
-    const names = list.map((x) => (typeof x === "string" ? x : (x as { name?: string })?.name)).filter(Boolean);
-    if (names.length) return names.join(", ");
+    const names = list.map((x) => (typeof x === "string" ? x : (x as { name?: string })?.name)).filter((x): x is string => !!x);
+    if (names.length) return cleanAuthors(names);
   }
   return null;
+}
+
+/** A date the page shows: <time datetime>, then an element whose class says "date", then /YYYY/MM/DD/ in the URL. */
+function shownDate(doc: Document, url: string): Date | null {
+  const scope = doc.querySelector("article") ?? doc;
+  for (const t of [...scope.querySelectorAll("time"), ...doc.querySelectorAll("time")]) {
+    const d = parseDatetime(t.getAttribute("datetime")) ?? textDate(t.textContent ?? "");
+    if (d) return d;
+  }
+  for (const el of doc.querySelectorAll('[class*="date" i]')) {
+    const d = textDate((el.textContent ?? "").slice(0, 80));
+    if (d) return d;
+  }
+  const m = URL_DATE.exec(url);
+  return m ? parseDatetime(`${m[1]}-${m[2]}-${m[3]}`) : null;
 }
 
 const meta = (doc: Document, name: string) =>
@@ -86,8 +126,8 @@ export function extractPage(html: string, url: string): Extracted {
   } catch {}
   const text = article?.content ? htmlToText(article.content) : htmlToText(doc.body?.innerHTML ?? "");
   const title = meta(doc, "og:title") || article?.title?.trim() || doc.querySelector("title")?.textContent?.trim() || null;
-  if (!published) published = parseDatetime(article?.publishedTime);
-  const author = ldAuthor(ld) || (metaAuthor && !/^https?:/.test(metaAuthor) ? metaAuthor : null) || article?.byline?.trim() || null;
+  if (!published) published = parseDatetime(article?.publishedTime) ?? shownDate(doc, url);
+  const author = ldAuthor(ld) || (metaAuthor && !/^https?:/.test(metaAuthor) ? cleanAuthors([metaAuthor]) : null) || cleanAuthors([article?.byline ?? ""]);
   return { title, author, publishedAt: published, text, canonicalLink, isTeaser: looksLikeTeaser(html, text) };
 }
 
