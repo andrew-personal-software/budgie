@@ -14,10 +14,10 @@ export class FakeWeb {
 
   private respond(url: string, headers: Headers, hops = 0): Response {
     this.requests.push({ url, headers });
-    let route = this.routes[url];
-    if (typeof route === "function") route = route(headers);
-    if (route === undefined) route = { status: 404, body: "not found" };
-    if (typeof route === "string" || route instanceof Uint8Array) route = { status: 200, body: route };
+    let r: Route | undefined = this.routes[url];
+    while (typeof r === "function") r = r(headers);
+    if (r === undefined) r = { status: 404, body: "not found" };
+    const route = typeof r === "string" || r instanceof Uint8Array ? { status: 200, body: r } : r;
     const loc = route.headers?.location;
     if (route.status >= 300 && route.status < 400 && loc && hops < 5) return this.respond(new URL(loc, url).href, headers, hops + 1);
     const body = route.status === 304 ? null : (route.body ?? "");
