@@ -63,3 +63,10 @@ test("URL dates with dashes; tag lines are not authors", async () => {
     .toBe("2026-12-01T00:00:00.000Z");
   expect(cleanAuthors(["#rss · #atom · #feeds"])).toBeNull();
 });
+
+test("an organization in JSON-LD is not an author", () => {
+  const ld = (author: unknown) =>
+    `<html><head><script type="application/ld+json">${JSON.stringify({ "@type": "Article", author })}</script></head><body><p>x</p></body></html>`;
+  expect(extractPage(ld({ "@type": "Organization", name: "Anthropic" }), "https://a.dev/p").author).toBeNull();
+  expect(extractPage(ld([{ "@type": "Person", name: "Ada" }, { "@type": "Organization", name: "Acme" }]), "https://a.dev/p").author).toBe("Ada");
+});

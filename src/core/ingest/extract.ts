@@ -85,7 +85,9 @@ function ldAuthor(nodes: Record<string, unknown>[]): string | null {
   for (const n of nodes) {
     const a = n.author;
     const list = Array.isArray(a) ? a : a ? [a] : [];
-    const names = list.map((x) => (typeof x === "string" ? x : (x as { name?: string })?.name)).filter((x): x is string => !!x);
+    // An Organization is the publisher, not a writer: the page would read "Anthropic, Anthropic".
+    const people = list.filter((x) => !(x && typeof x === "object" && (x as { "@type"?: string })["@type"] === "Organization"));
+    const names = people.map((x) => (typeof x === "string" ? x : (x as { name?: string })?.name)).filter((x): x is string => !!x);
     if (names.length) return cleanAuthors(names);
   }
   return null;
