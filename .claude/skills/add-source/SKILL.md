@@ -7,7 +7,7 @@ description: Use when a Sparrow BUDGIE task asks to add a blog, feed or source t
 
 ## Overview
 
-A new source is one `sources.yaml` entry with a short `title`. The deploy seeds it. You own the task to the end:
+A new source is one `sources.yaml` entry with a short `title`. The next ingest after the deploy seeds it. You own the task to the end:
 code, PR, merge, deploy, local sync, task status.
 
 ## Steps
@@ -20,18 +20,22 @@ code, PR, merge, deploy, local sync, task status.
    `/index.xml`. Substack: `/feed`. Squarespace: `?format=rss`. Medium: `https://medium.com/feed/<publication>`.
    With several feeds, pick the one with full posts only (e.g. `/atom/entries/`, not `/atom/everything/`).
 4. **Probe on a scratch DB** (never the real one). Put every URL from the task in one file. Set `S` to your
-   session scratchpad dir (or `S=$(mktemp -d)`). Keep `DATABASE_URL` inline, so later commands do not use it:
+   session scratchpad dir (or `S=$(mktemp -d)`). The scratch DB is a throwaway database in the dev Postgres
+   (`scripts/dev.sh --db-only` starts it). Keep `DATABASE_URL` inline, so later commands do not use it:
 
    ```sh
    printf 'sources:\n  - url: <url1>\n    title: <Title1>\n  - url: <url2>\n    title: <Title2>\n' > $S/one.yaml
-   rm -f $S/t.sqlite; DB=sqlite:///$S/t.sqlite
-   DATABASE_URL=$DB uv run alembic upgrade head && DATABASE_URL=$DB uv run newsletter seed $S/one.yaml \
-     && DATABASE_URL=$DB uv run newsletter ingest
+   scripts/dev.sh --db-only && pnpm exec tsup --silent
+   docker exec budgie-dev-pg psql -qU postgres -c 'DROP DATABASE IF EXISTS probe' -c 'CREATE DATABASE probe'
+   docker exec budgie-dev-pg psql -qU postgres -d probe -c 'CREATE EXTENSION vector'
+   DB=postgres://postgres:dev@127.0.0.1:55433/probe
+   DATABASE_URL=$DB node dist/migrate.js && DATABASE_URL=$DB node dist/jobs.js seed $S/one.yaml \
+     && DATABASE_URL=$DB node dist/jobs.js ingest
    ```
 
    It works when seed prints `ok <url> -> <adapter>: <Title>` and ingest prints `ok <Title>: <n>` with n > 0.
    A first fetch takes at most 5 posts, so 5 is normal. `FAILED` means no adapter reads it: follow README
-   "When no feed is found" (`uv run newsletter ticket <url> --parent BUDGIE-N`).
+   "When no feed is found" (`pnpm budgie ticket <url> --parent BUDGIE-N`).
 5. **Add the entry** at the end of its section in `sources.yaml` (RSS / Atom, Sitemap, Listing):
 
    ```yaml
@@ -44,7 +48,7 @@ code, PR, merge, deploy, local sync, task status.
    `Toby Ord`, not `Writing - Toby Ord`). A publication with many writers: its own name (`Asterisk`,
    `ChinaTalk`). No "Blog", "Engineering", "- Medium". Every entry has one.
 6. **Check.** `git diff sources.yaml` shows your lines (edit with the Edit tool; multi-line `sd` can match
-   nothing and exit 0). Then `uv run pytest -q`.
+   nothing and exit 0). Then `pnpm test`.
 7. **PR.** Commit and PR title: `feat(sources): add <site>[, <site>] (BUDGIE-N)`. CI fails the title without the
    task key at the end. `git push -u origin HEAD`, then
    `gh pr create --title "<title>" --body "<body>"`. Body: `BUDGIE-N`, one line per source (adapter and feed
@@ -54,10 +58,10 @@ code, PR, merge, deploy, local sync, task status.
 9. **Deploy.** The `release` run on `main` starts a few seconds after the merge:
    `gh run list --workflow release.yml --branch main -L1 --json databaseId,headSha`. Check that `headSha` is the
    merge commit, then `gh run watch <id> --exit-status`. Jobs `test`, `hawk / release` and `hawk / deploy`
-   must succeed. The worker seeds new entries when it starts.
+   must succeed. The next ingest (06:00 or 18:00 ET) seeds new entries.
 10. **Task.** hawk sets the task to `done` with a "budgie X.Y.Z deployed" comment. Check
     `sparrow show BUDGIE-N`. If it is not done: `sparrow update BUDGIE-N --status done`.
-11. **Sync local.** `git checkout main && git pull && uv sync`.
+11. **Sync local.** `git checkout main && git pull && pnpm install`.
 12. **Report.** The PR link, the version deployed, the task status. `/sources` needs the owner's login, so ask
     them to check the new names at `https://budgie.andrewminghanjiang.com/sources`.
 

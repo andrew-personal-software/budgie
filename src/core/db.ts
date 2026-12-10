@@ -4,7 +4,7 @@ export type Sql = postgres.Sql;
 export type Db = postgres.Sql | postgres.TransactionSql;
 
 // Migration N is MIGRATIONS[N - 1]. schema_version holds the last one applied. Append only.
-// Names match the old SQLite schema (alembic 0001 + 0002), so the Python jobs still work.
+// Names match the old Python app's SQLite schema (alembic 0001 + 0002), which was imported on the 2.0.0 deploy.
 export const MIGRATIONS: string[] = [
   `
   CREATE TABLE sources (

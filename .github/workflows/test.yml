@@ -28,7 +28,3 @@ jobs:
       - uses: ./.github/actions/setup
       - run: pnpm typecheck
       - run: pnpm test
-      # The Python jobs, until they are ported.
-      - uses: astral-sh/setup-uv@v6
-      - run: uv sync --frozen
-      - run: uv run pytest

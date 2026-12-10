@@ -14,8 +14,8 @@
 - Sessions can only be revoked by rotating `SESSION_SECRET`; the README doesn't say so.
 - `backup_db` creates an empty DB when the path is wrong.
 - Sources page shows times in UTC, not ET.
-- Pages with no date metadata get today's date guessed by trafilatura (seen on Uber posts). The listing adapter uses the card date first; RSS and sitemap items can still get the guess.
-- `newsletter ticket` takes URLs one by one; it does not re-check every `sources:` entry, and the web UI's "no feed found" does not file a ticket by itself.
+- Pages with no date metadata get no date (first_seen_at is used). Items ingested by the Python app before 2.0.0 may still carry a guessed date.
+- `pnpm budgie ticket` takes URLs one by one; it does not re-check every `sources:` entry, and the web UI's "no feed found" does not file a ticket by itself.
 - The listing adapter reads only the first page of the index, so a blog that posts more than a page between runs loses the overflow.
 
 ## Aggregators (deferred from v1)
@@ -26,6 +26,10 @@
   - Treat aggregators as their own adapter type: resolve each post to the original URL, credit the original site/author, record the "via" source.
   - One-time OPML import vs. manual adds from the list.
   - Use aggregator sightings to suggest new sources ("seen 4× via aggregators, you liked 3 — subscribe?").
+
+## Embeddings
+
+- New items get no embedding since 2.0.0 (the Python embedder was removed). Old vectors are in `embeddings.vector` (pgvector). Add a TypeScript embedder (e.g. transformers.js with `intfloat/e5-base-v2`) before the learned ranker.
 
 ## Ranker follow-ups (deferred from v1)
 

@@ -1,6 +1,6 @@
 # Curated Personal Newsletter — Design
 
-Status: draft, 2026-10-27 · Tracks Sparrow task `SPAR-18`; feed tickets go to project `BUDGIE`
+Status: draft, 2026-10-27. **Since 2.0.0 (2026-12-10) budgie is TypeScript (Next.js, Postgres); the Architecture, Storage and Libraries below describe the Python v1. See `docs/superpowers/specs/2026-12-10-ts-migration-design.md`.** · Tracks Sparrow task `SPAR-18`; feed tickets go to project `BUDGIE`
 
 ## Intent
 

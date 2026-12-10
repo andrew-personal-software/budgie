@@ -1,14 +1,17 @@
-import { afterAll, beforeAll, expect, test, vi } from "vitest";
+import { afterAll, beforeAll, expect, test } from "vitest";
 import { makeSession, signEmailLink } from "@/core/auth";
 import { testDb } from "@/core/testdb";
+import { setAdapters } from "@/server/adapters";
 import { setDb } from "@/server/db";
 
-vi.mock("@/server/python", () => ({
-  runPython: vi.fn(async (args: string[]) =>
-    args[0] === "subscribe"
-      ? (args[1].includes("nofeed") ? null : { id: 4, title: "Netflix" })
-      : args[1].includes("nofeed") ? { found: false } : { found: true, adapter: "rss", title: "Netflix", site_domain: "netflixtechblog.com", preview_titles: ["A"] }),
-}));
+// Discovery knows one blog; everything else has no feed.
+setAdapters([{
+  name: "rss",
+  discover: async (url: string) => url === "https://netflixtechblog.com"
+    ? { adapter: "rss", configKey: `rss:${url}/feed`, config: { feed_url: `${url}/feed` }, title: "Netflix", siteDomain: "netflixtechblog.com", previewTitles: ["A"] }
+    : null,
+  fetch: async () => ({ items: [], state: {} }),
+}]);
 
 const feedback = await import("./feedback/route");
 const sources = await import("./sources/route");
@@ -47,12 +50,14 @@ test("share sheet: bearer token, 201 or 422 with a message", async () => {
   const bearer = { ...JSON_HEADERS, authorization: "Bearer tok" };
   const made = await sources.POST(req("/api/sources", bearer, { url: "https://netflixtechblog.com" }));
   expect(made.status).toBe(201);
-  expect(await made.json()).toEqual({ id: 4, title: "Netflix", message: "Subscribed to Netflix" });
+  expect(await made.json()).toMatchObject({ title: "Netflix", message: "Subscribed to Netflix" });
   const none = await sources.POST(req("/api/sources", bearer, { url: "https://nofeed.dev" }));
   expect(none.status).toBe(422);
   expect(await none.json()).toEqual({ message: "No feed found" });
   const p = await preview.POST(req("/api/sources/preview", owner, { url: "https://nofeed.dev" }));
   expect(await p.json()).toEqual({ found: false, message: "No feed found" });
+  const found = await preview.POST(req("/api/sources/preview", owner, { url: "https://netflixtechblog.com" }));
+  expect(await found.json()).toEqual({ found: true, adapter: "rss", title: "Netflix", site_domain: "netflixtechblog.com", preview_titles: ["A"] });
 });
 
 test("email links made by Python still redirect and log a read", async () => {
