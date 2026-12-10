@@ -1,21 +1,26 @@
 from functools import lru_cache
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings
 
 
 class Settings(BaseSettings):
-    database_url: str = "sqlite:////data/newsletter.sqlite"
+    database_url: str = "postgresql+psycopg://postgres:dev@127.0.0.1:55433/postgres"
     base_url: str = "http://localhost:8000"
-    app_password_hash: str = ""
-    session_secret: str = ""
     link_signing_secret: str = ""
-    api_token: str = ""
     resend_api_key: str = ""
     email_from: str = ""
     email_to: str = ""
-    embed_model: str = "intfloat/e5-base-v2"
-    backup_dir: str = "/data/backups"
     youtube_api_key: str = ""
+
+    @field_validator("database_url")
+    @classmethod
+    def _driver(cls, v: str) -> str:
+        # hawk hands out postgres:// URLs; SQLAlchemy needs the driver named.
+        for prefix in ("postgres://", "postgresql://"):
+            if v.startswith(prefix):
+                return "postgresql+psycopg://" + v.removeprefix(prefix)
+        return v
 
 
 @lru_cache

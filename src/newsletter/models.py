@@ -8,7 +8,6 @@ from sqlalchemy import (
     Float,
     ForeignKey,
     Integer,
-    LargeBinary,
     String,
     Text,
     TypeDecorator,
@@ -85,16 +84,6 @@ class ItemSource(Base):
     source_id: Mapped[int] = mapped_column(ForeignKey("sources.id"), primary_key=True)
     seen_at: Mapped[datetime]
     raw_url: Mapped[str] = mapped_column(Text)
-
-
-class Embedding(Base):
-    __tablename__ = "embeddings"
-
-    item_id: Mapped[int] = mapped_column(ForeignKey("items.id"), primary_key=True)
-    model: Mapped[str] = mapped_column(String(255), primary_key=True)
-    dim: Mapped[int]
-    vector: Mapped[bytes] = mapped_column(LargeBinary)
-    created_at: Mapped[datetime]
 
 
 class Issue(Base):

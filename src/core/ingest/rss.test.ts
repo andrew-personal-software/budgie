@@ -1,0 +1,86 @@
+import { expect, test } from "vitest";
+import { FIRST_RUN_LIMIT } from "./base";
+import { wordCount } from "./extract";
+import { FakeWeb, fixture, redirect, rss } from "./fakeweb";
+import { RssAdapter } from "./rss";
+
+const entries = (n: number) =>
+  Array.from({ length: n }, (_, k) => {
+    const i = k + 1; // entry i is published on day i, so higher i is newer
+    return { id: `e${i}`, title: `Entry ${i}`, link: `https://gen.example.com/p/${i}`, date: `Thu, ${String(i).padStart(2, "0")} Oct 2026 10:00:00 GMT`, body: "word ".repeat(250) };
+  });
+
+test("discover: the URL is a feed", async () => {
+  const url = "https://blog.example.com/rss.xml";
+  const cfg = await new RssAdapter().discover(url, new FakeWeb({ [url]: fixture("rss_full.xml") }).client());
+  expect(cfg).toMatchObject({ config: { feed_url: url }, configKey: `rss:${url}`, adapter: "rss", title: "Example Engineering",
+    previewTitles: ["Full Post 1", "Full Post 2", "Full Post 3"] });
+});
+
+test("discover: link alternate, Substack, Medium, common paths, empty feeds", async () => {
+  const a = new RssAdapter();
+  let web = new FakeWeb({ "https://blog.example.com/": fixture("blog_home.html"), "https://blog.example.com/feed.xml": fixture("rss_full.xml") });
+  expect((await a.discover("https://blog.example.com/", web.client()))?.config.feed_url).toBe("https://blog.example.com/feed.xml");
+  web = new FakeWeb({
+    "https://pragmaticengineer.substack.com/feed": redirect("https://newsletter.pragmaticengineer.com/feed"),
+    "https://newsletter.pragmaticengineer.com/feed": fixture("rss_full.xml"),
+  });
+  expect((await a.discover("https://substack.com/@pragmaticengineer", web.client()))?.config.feed_url).toBe("https://newsletter.pragmaticengineer.com/feed");
+  web = new FakeWeb({ "https://medium.com/feed/pinterest-engineering": fixture("rss_full.xml") });
+  expect((await a.discover("https://medium.com/pinterest-engineering", web.client()))?.config.feed_url).toBe("https://medium.com/feed/pinterest-engineering");
+  web = new FakeWeb({ "https://site.com/blog/a-post": "<html><body><p>No links here.</p></body></html>", "https://site.com/feed": fixture("rss_full.xml") });
+  expect((await a.discover("https://site.com/blog/a-post", web.client()))?.config.feed_url).toBe("https://site.com/feed");
+  web = new FakeWeb({ "https://www.engineering.fyi/feed.xml": fixture("empty_feed.xml") });
+  expect(await a.discover("https://www.engineering.fyi/feed.xml", web.client())).toBeNull();
+});
+
+test("fetch: the first run keeps the newest 5", async () => {
+  const url = "https://gen.example.com/feed";
+  const result = await new RssAdapter().fetch({ feed_url: url }, {}, new FakeWeb({ [url]: rss(entries(8)) }).client());
+  expect(result.items.length).toBe(FIRST_RUN_LIMIT);
+  expect(result.items.map((i) => i.title).sort()).toEqual([4, 5, 6, 7, 8].map((i) => `Entry ${i}`));
+  expect((result.state.seen as string[]).length).toBe(8);
+});
+
+test("fetch: skips seen entries, sends the ETag, and handles 304", async () => {
+  const url = "https://gen.example.com/feed";
+  const web = new FakeWeb({ [url]: { status: 200, body: rss(entries(3)), headers: { ETag: '"v1"' } } });
+  const a = new RssAdapter();
+  const client = web.client();
+  const first = await a.fetch({ feed_url: url }, {}, client);
+  expect((await a.fetch({ feed_url: url }, first.state, client)).items).toEqual([]);
+  expect(web.requests.at(-1)!.headers.get("if-none-match")).toBe('"v1"');
+  const r304 = await a.fetch({ feed_url: url }, { etag: '"v1"', modified: null, seen: ["e1"] }, new FakeWeb({ [url]: { status: 304 } }).client());
+  expect(r304).toEqual({ items: [], state: { etag: '"v1"', modified: null, seen: ["e1"] } });
+});
+
+test("fetch: full text from the feed, or the page for a short summary", async () => {
+  const url = "https://blog.example.com/feed.xml";
+  const web = new FakeWeb({ [url]: fixture("rss_full.xml") });
+  const full = await new RssAdapter().fetch({ feed_url: url }, {}, web.client());
+  expect(web.urls()).toEqual([url]);
+  expect(full.items.length).toBeGreaterThan(0);
+  expect(full.items.every((i) => wordCount(i.text) >= 200)).toBe(true);
+  expect(full.items[0].author).toBe("Jane Doe");
+  expect(full.items[0].publishedAt).toBeInstanceOf(Date);
+
+  const feed = "https://summary.example.com/feed";
+  const page = "https://summary.example.com/posts/article";
+  const web2 = new FakeWeb({ [feed]: fixture("rss_summary.xml"), [page]: fixture("article.html") });
+  const [item] = (await new RssAdapter().fetch({ feed_url: feed }, {}, web2.client())).items;
+  expect(web2.urls()).toContain(page);
+  expect(item.text).toContain("Distributed systems fail");
+  expect(item.canonicalLink).toBe("https://summary.example.com/posts/how-we-scaled");
+  expect(item.author).toBe("Ada Lovelace");
+});
+
+test("fetch: Substack paid previews are teasers", async () => {
+  const url = "https://gen.example.com/feed";
+  const [paid, free] = entries(2);
+  paid.body = `<![CDATA[<p>${"word ".repeat(250)}</p><p><a href="${paid.link}"> Read more </a></p>]]>`;
+  free.body = `<![CDATA[<p>${"word ".repeat(250)}</p><p><a href="https://elsewhere.com/">Read more</a></p>]]>`;
+  const web = new FakeWeb({ [url]: rss([paid, free]) });
+  const result = await new RssAdapter().fetch({ feed_url: url }, {}, web.client());
+  expect(web.urls()).toEqual([url]);
+  expect(Object.fromEntries(result.items.map((i) => [i.title, i.isTeaser]))).toEqual({ "Entry 1": true, "Entry 2": false });
+});

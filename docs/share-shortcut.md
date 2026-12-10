@@ -35,4 +35,4 @@ You need `BASE_URL` and `API_TOKEN` from `/etc/budgie/budgie.env` on the mini PC
 
 ## Keep the token safe
 
-The token can add and remove sources. If a phone is lost, set a new `API_TOKEN` in `/etc/budgie/budgie.env` and run `sudo systemctl restart budgie-web`.
+The token can add and remove sources. If a phone is lost, set a new `API_TOKEN` in `/etc/budgie/budgie.env` and restart the live slot (`hawk state budgie` names it): `sudo systemctl restart budgie-<slot>`.

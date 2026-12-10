@@ -5,3 +5,9 @@ __pycache__/
 data/
 .superpowers/
 .playwright-mcp/
+node_modules/
+.next/
+dist/
+*.tsbuildinfo
+next-env.d.ts
+.env.local

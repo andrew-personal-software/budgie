@@ -1,0 +1,23 @@
+@import "tailwindcss";
+
+@theme {
+  --color-paper: #eef2f5;
+  --color-ink: #1c2733;
+  --color-muted: #5b6b7a;
+  --color-rule: #d3dce3;
+  --color-pine: #2f6f5e;
+  --color-pine-soft: #dcebe5;
+  --color-brick: #9a4a3c;
+  --color-brick-soft: #f1deda;
+  --color-focus: #3b7bbf;
+}
+
+@layer base {
+  /* Laptops: scale every rem up, so type and column grow together. */
+  @media (min-width: 64rem) {
+    html { font-size: 18px; }
+  }
+  body { @apply bg-paper text-ink antialiased; }
+  :focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+  button:not(:disabled) { cursor: pointer; }
+}

@@ -1,0 +1,72 @@
+import { expect, test } from "vitest";
+import { extractPage, looksLikeTeaser, parseDatetime, wordCount } from "./extract";
+import { fixture } from "./fakeweb";
+import { canonicalizeUrl, dedupKey } from "./urls";
+
+const html = (name: string) => new TextDecoder().decode(fixture(name));
+
+test("canonical URLs", () => {
+  expect(canonicalizeUrl("https://www.Example.com/Post/?utm_source=x&id=3#frag")).toBe("https://example.com/Post?id=3");
+  expect(canonicalizeUrl("https://medium.com/pinterest-engineering/a-post-abc123?source=rss----4c5a5f6279b6---4"))
+    .toBe("https://medium.com/pinterest-engineering/a-post-abc123");
+  expect(canonicalizeUrl("https://x.com/c?utm_medium=1", "/a/b/")).toBe("https://x.com/a/b");
+  expect(canonicalizeUrl("https://www.x.com/")).toBe("https://x.com");
+  expect(dedupKey("Hello,  World!", "Jane Doe")).toBe("hello world|jane doe");
+  expect(dedupKey("Hello", null)).toBeNull();
+});
+
+test("dates: naive is UTC, junk is null", () => {
+  expect(parseDatetime("2026-10-25T09:30:00")?.toISOString()).toBe("2026-10-25T09:30:00.000Z");
+  expect(parseDatetime("2026-10-25")?.toISOString()).toBe("2026-10-25T00:00:00.000Z");
+  expect(parseDatetime("2026-10-25T09:30:00-04:00")?.toISOString()).toBe("2026-10-25T13:30:00.000Z");
+  expect(parseDatetime("yesterday")).toBeNull();
+});
+
+test("article metadata", () => {
+  const ex = extractPage(html("article.html"), "https://summary.example.com/posts/article");
+  expect(ex.canonicalLink).toBe("https://summary.example.com/posts/how-we-scaled");
+  expect(ex.author).toBe("Ada Lovelace");
+  expect(ex.title).toBe("How We Scaled Things");
+  expect(ex.publishedAt?.toISOString()).toBe("2026-10-25T09:30:00.000Z");
+  expect(wordCount(ex.text)).toBeGreaterThan(300);
+  expect(ex.text).not.toContain("Home | About");
+  expect(ex.isTeaser).toBe(false);
+});
+
+test("teasers", () => {
+  expect(extractPage(html("substack_paywalled.html"), "https://x.substack.com/p/big").isTeaser).toBe(true);
+  expect(looksLikeTeaser('<div class="paywall">', "few words")).toBe(true);
+  expect(looksLikeTeaser("<div>", "few words")).toBe(false);
+  expect(looksLikeTeaser('<div class="paywall">', "word ".repeat(700))).toBe(false);
+});
+
+test("no date metadata means no date", () => {
+  expect(extractPage("<html><body><article><p>Just text.</p></article></body></html>", "https://a.dev/p").publishedAt).toBeNull();
+});
+
+test("authors are joined with semicolons, without titles or emails", async () => {
+  const { cleanAuthors } = await import("./extract");
+  expect(cleanAuthors(["Henrik (Henok) Lindström (PM), Divita Vohra and Sam Kronick <>"])).toBe("Henrik Lindström; Divita Vohra; Sam Kronick");
+  expect(cleanAuthors(["", " "])).toBeNull();
+});
+
+test("dates the page shows: <time>, a date element, or the URL", () => {
+  const at = (html: string, url = "https://a.dev/p") => extractPage(`<html><body><article><p>Text.</p>${html}</article></body></html>`, url).publishedAt?.toISOString();
+  expect(at('<time datetime="2026-12-09">December 9</time>')).toBe("2026-12-09T00:00:00.000Z");
+  expect(at('<div class="post-date">Nov 19, 2026</div>')).toBe("2026-11-19T00:00:00.000Z");
+  expect(at("", "https://a.dev/2026/10/11/picks/")).toBe("2026-10-11T00:00:00.000Z");
+});
+
+test("URL dates with dashes; tag lines are not authors", async () => {
+  const { cleanAuthors } = await import("./extract");
+  expect(extractPage("<html><body><p>Text.</p></body></html>", "https://www.beren.io/2026-12-01-Editable-Minds/").publishedAt?.toISOString())
+    .toBe("2026-12-01T00:00:00.000Z");
+  expect(cleanAuthors(["#rss · #atom · #feeds"])).toBeNull();
+});
+
+test("an organization in JSON-LD is not an author", () => {
+  const ld = (author: unknown) =>
+    `<html><head><script type="application/ld+json">${JSON.stringify({ "@type": "Article", author })}</script></head><body><p>x</p></body></html>`;
+  expect(extractPage(ld({ "@type": "Organization", name: "Anthropic" }), "https://a.dev/p").author).toBeNull();
+  expect(extractPage(ld([{ "@type": "Person", name: "Ada" }, { "@type": "Organization", name: "Acme" }]), "https://a.dev/p").author).toBe("Ada");
+});
