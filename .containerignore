@@ -12,3 +12,5 @@ docs
 *.db
 .venv
 __pycache__
+.worktrees
+.env.local

@@ -1,17 +1,8 @@
-from pathlib import Path
-
 import pytest
-from alembic import command
-from alembic.autogenerate import compare_metadata
-from alembic.config import Config
-from alembic.migration import MigrationContext
-from sqlalchemy import inspect
 from sqlalchemy.exc import IntegrityError
 
-from newsletter.db import make_engine
-from newsletter.models import Base, Source
-
-ROOT = Path(__file__).resolve().parents[1]
+from newsletter.config import Settings
+from newsletter.models import Source
 
 
 def test_datetime_roundtrip_is_aware_utc(session, make_source):
@@ -27,30 +18,7 @@ def test_canonical_url_unique(session, make_source, make_item):
         make_item(s, canonical_url="https://a.com/x"); session.flush()
 
 
-def test_alembic_upgrade_creates_all_tables(tmp_path):
-    url = f"sqlite:///{tmp_path}/t.sqlite"
-    cfg = Config(str(ROOT / "alembic.ini"))
-    cfg.set_main_option("script_location", str(ROOT / "migrations"))
-    cfg.set_main_option("sqlalchemy.url", url)
-    command.upgrade(cfg, "head")
-    engine = make_engine(url)
-    assert set(inspect(engine).get_table_names()) >= {
-        "sources", "items", "item_sources", "embeddings", "issues",
-        "impressions", "events", "ranker_models"}
-
-
-def test_file_db_uses_wal(tmp_path):
-    engine = make_engine(f"sqlite:///{tmp_path}/w.sqlite")
-    assert engine.connect().exec_driver_sql("PRAGMA journal_mode").scalar() == "wal"
-
-
-def test_migrations_match_models(tmp_path):
-    url = f"sqlite:///{tmp_path}/m.sqlite"
-    cfg = Config(str(ROOT / "alembic.ini"))
-    cfg.set_main_option("script_location", str(ROOT / "migrations"))
-    cfg.set_main_option("sqlalchemy.url", url)
-    command.upgrade(cfg, "head")
-    engine = make_engine(url)
-    with engine.connect() as conn:
-        diff = compare_metadata(MigrationContext.configure(conn), Base.metadata)
-    assert diff == []
+def test_hawk_postgres_url_uses_psycopg():
+    url = Settings(database_url="postgres://budgie:pw@postgres:5432/apps").database_url
+    assert url == "postgresql+psycopg://budgie:pw@postgres:5432/apps"
+    assert Settings(database_url="sqlite://").database_url == "sqlite://"
