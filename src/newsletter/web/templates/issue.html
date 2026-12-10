@@ -30,7 +30,7 @@
   <p class="empty">The first issue appears here at 7:00 a.m. Eastern, after the first build.</p>
 {% else %}
   <h1>{{ issue.issue_date.strftime("%A, %B %-d") }}</h1>
-  <p class="lede">{% if posts %}{{ posts|length }} post{{ "" if posts|length == 1 else "s" }} from your sources{% else %}No new posts today{% endif %}</p>
+  <p class="lede">{% if posts %}{{ posts|length }} post{{ "" if posts|length == 1 else "s" }} today{% else %}No new posts today{% endif %}</p>
   {% if posts %}
   <ol class="posts">
   {% for p in posts %}

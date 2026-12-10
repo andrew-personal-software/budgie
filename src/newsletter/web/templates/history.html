@@ -16,7 +16,6 @@
 {% if not owner %}
 <p class="empty"><a href="/login">Log in</a> to see what you've read.</p>
 {% elif days %}
-<p class="lede">Posts you opened, by day, newest first.</p>
 {% for d, reads in days %}
 <section class="day">
   <h2><time datetime="{{ d.isoformat() }}">{{ d.strftime("%A, %B %-d, %Y") }}</time></h2>
