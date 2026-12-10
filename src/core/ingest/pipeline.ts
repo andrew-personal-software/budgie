@@ -21,7 +21,10 @@ function canonical(raw: RawItem): string {
 }
 
 /** Stores a raw post (or finds it by canonical URL, then by title + author) and links it to the source. */
-export async function storeRawItem(db: Db, sourceId: number, raw: RawItem, now: Date): Promise<{ id: number; created: boolean }> {
+export async function storeRawItem(db: Db, sourceId: number, rawIn: RawItem, now: Date): Promise<{ id: number; created: boolean }> {
+  // Postgres text rejects NUL, which scraped pages sometimes carry.
+  const clean = (s: string) => s.replace(/\0/g, "");
+  const raw = { ...rawIn, url: clean(rawIn.url), title: clean(rawIn.title), text: clean(rawIn.text), author: rawIn.author && clean(rawIn.author) };
   const url = canonical(raw);
   const key = dedupKey(raw.title, raw.author);
   let [item] = await db<{ id: number }[]>`SELECT id FROM items WHERE canonical_url = ${url}`;

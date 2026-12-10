@@ -1,7 +1,7 @@
 import { XMLParser } from "fast-xml-parser";
 import { type Adapter, capSeen, FIRST_RUN_LIMIT, type FetchResult, type RawItem, type SourceConfig } from "./base";
 import { fetchAndExtract, htmlToText, looksLikeTeaser, parseDocument, wordCount } from "./extract";
-import { FetchError, type PoliteClient, raiseForStatus, type Resp } from "./http";
+import { decode, FetchError, type PoliteClient, raiseForStatus, type Resp } from "./http";
 import { domainOf } from "./urls";
 
 const FULL_TEXT_MIN_WORDS = 200;
@@ -41,10 +41,10 @@ function atomLink(v: unknown): string | null {
 }
 
 /** RSS 2.0, RSS 1.0 (RDF) or Atom. Null when the bytes are not a feed. */
-export function parseFeed(data: Uint8Array | string): Feed | null {
+export function parseFeed(data: Uint8Array | string, contentType: string | null = null): Feed | null {
   let doc: Record<string, Record<string, unknown>>;
   try {
-    doc = parser.parse(typeof data === "string" ? data : new TextDecoder().decode(data));
+    doc = parser.parse(typeof data === "string" ? data : decode(data, contentType));
   } catch {
     return null;
   }
@@ -100,7 +100,7 @@ export class RssAdapter implements Adapter {
       if (e instanceof FetchError) return null;
       throw e;
     }
-    return r.status === 200 ? [r.url, parseFeed(r.bytes), r] : null;
+    return r.status === 200 ? [r.url, parseFeed(r.bytes, r.headers.get("content-type")), r] : null;
   }
 
   private config(feedUrl: string, feed: Feed): SourceConfig {
@@ -164,7 +164,7 @@ export class RssAdapter implements Adapter {
     const r = await client.get(feedUrl, headers);
     if (r.status === 304) return { items: [], state: { ...state } };
     raiseForStatus(r);
-    const feed = parseFeed(r.bytes);
+    const feed = parseFeed(r.bytes, r.headers.get("content-type"));
     if (!feed) throw new Error(`not a feed: ${feedUrl}`);
 
     const seen = [...((state.seen as string[]) ?? [])];

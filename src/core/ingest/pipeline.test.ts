@@ -99,3 +99,9 @@ pending:
   writeFileSync(file, "sources:\n  - {url: https://m.dev, title: Emm}\n");
   expect((await seedFromYaml(t.db, file, client, [fake], NOW))[0][1]?.title).toBe("Emm");
 });
+
+test("store strips NUL characters", async () => {
+  const { id } = await storeRawItem(t.db, 1, raw("https://a.dev/nul", { title: "T\u0000", text: "a\u0000 b", author: "J\u0000" }), NOW);
+  const [item] = await t.db`SELECT title, text, author FROM items WHERE id = ${id}`;
+  expect(item).toEqual({ title: "T", text: "a b", author: "J" });
+});

@@ -2,7 +2,7 @@ import { gunzipSync } from "node:zlib";
 import { XMLParser } from "fast-xml-parser";
 import { type Adapter, capSeen, FIRST_RUN_LIMIT, type FetchResult, type RawItem, type SourceConfig } from "./base";
 import { type Extracted, fetchAndExtract, parseDatetime } from "./extract";
-import { FetchError, type PoliteClient, raiseForStatus } from "./http";
+import { decode, FetchError, type PoliteClient, raiseForStatus } from "./http";
 import { domainOf, slugTitle } from "./urls";
 
 const MAX_DEPTH = 3;
@@ -18,7 +18,7 @@ export type Page = [string, Date | null];
 /** [child sitemap URLs, page URLs with lastmod]. Gzip is detected by magic bytes. Throws on bad XML. */
 export function parseSitemap(data: Uint8Array): [string[], Page[]] {
   const bytes = data[0] === 0x1f && data[1] === 0x8b ? gunzipSync(data) : data;
-  const doc = parser.parse(new TextDecoder().decode(bytes), true);
+  const doc = parser.parse(decode(bytes, null), true);
   const loc = (el: Record<string, unknown>) => (typeof el?.loc === "string" ? el.loc.trim() : "");
   if (doc.sitemapindex) return [(doc.sitemapindex.sitemap ?? []).map(loc).filter(Boolean), []];
   if (doc.urlset) {

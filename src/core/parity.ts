@@ -45,24 +45,22 @@ const run = promisify(execFile);
 /** Fetches each URL once, extracts it both ways, and compares. Pages that fail to load are skipped. */
 export async function parity(urls: string[], client: PoliteClient, python: string): Promise<Row[]> {
   const dir = mkdtempSync(join(tmpdir(), "budgie-parity-"));
-  const pages: { url: string; file: string; ts: Fields }[] = [];
+  const pages: { url: string; file: string; content_type: string | null; ts: Fields }[] = [];
   for (const [i, url] of urls.entries()) {
-    let html: string;
-    let finalUrl: string;
+    let r: Awaited<ReturnType<PoliteClient["get"]>>;
     try {
-      const r = raiseForStatus(await client.get(url));
-      [html, finalUrl] = [r.text, r.url];
+      r = raiseForStatus(await client.get(url));
     } catch (e) {
       if (e instanceof FetchError) continue;
       throw e;
     }
     const file = join(dir, `${i}.html`);
-    writeFileSync(file, html);
-    const ex = extractPage(html, finalUrl);
-    pages.push({ url: finalUrl, file, ts: { title: ex.title, author: ex.author, published_at: ex.publishedAt?.toISOString() ?? null, word_count: wordCount(ex.text) } });
+    writeFileSync(file, r.bytes); // raw bytes: Python decodes them itself, as its ingest would
+    const ex = extractPage(r.text, r.url);
+    pages.push({ url: r.url, file, content_type: r.headers.get("content-type"), ts: { title: ex.title, author: ex.author, published_at: ex.publishedAt?.toISOString() ?? null, word_count: wordCount(ex.text) } });
   }
   const manifest = join(dir, "manifest.json");
-  writeFileSync(manifest, JSON.stringify(pages.map(({ url, file }) => ({ url, file }))));
+  writeFileSync(manifest, JSON.stringify(pages.map(({ url, file, content_type }) => ({ url, file, content_type }))));
   const { stdout } = await run(python, ["extract-json", manifest], { maxBuffer: 64 << 20, timeout: 600_000 });
   const py = JSON.parse(stdout) as Record<string, Fields>;
   return pages.filter((p) => py[p.url]).map((p) => compare(p.url, py[p.url], p.ts));

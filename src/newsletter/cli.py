@@ -8,6 +8,7 @@ from datetime import UTC, date, datetime
 from getpass import getpass
 from pathlib import Path
 
+import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -137,7 +138,10 @@ def main(argv: list[str] | None = None) -> int:
 def _extract_json(manifest: Path) -> int:
     out = {}
     for page in json.loads(manifest.read_text()):
-        ex = extract_page(Path(page["file"]).read_text(errors="replace"), page["url"])
+        # Decoded the way ingest decodes a response: the header charset, else httpx's detection.
+        body = httpx.Response(200, content=Path(page["file"]).read_bytes(),
+                              headers={"content-type": page.get("content_type") or "text/html"}).text
+        ex = extract_page(body, page["url"])
         out[page["url"]] = {"title": ex.title, "author": ex.author, "word_count": word_count(ex.text),
                             "published_at": ex.published_at.isoformat() if ex.published_at else None}
     print(json.dumps(out))

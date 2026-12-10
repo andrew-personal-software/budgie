@@ -10,6 +10,22 @@ export class RobotsDisallowed extends FetchError {}
 
 export type Resp = { status: number; url: string; headers: Headers; bytes: Uint8Array; text: string };
 
+const charsetIn = (text: string | null | undefined, re: RegExp) => re.exec(text ?? "")?.[1];
+
+/** Decodes a body by the header charset, then an XML or <meta> declaration in it, then UTF-8. */
+export function decode(bytes: Uint8Array, contentType: string | null): string {
+  const head = new TextDecoder("latin1").decode(bytes.subarray(0, 2048));
+  const label =
+    charsetIn(contentType, /charset=["']?([\w-]+)/i) ??
+    charsetIn(head, /<\?xml[^>]*encoding=["']([\w-]+)/i) ??
+    charsetIn(head, /<meta[^>]+charset=["']?([\w-]+)/i);
+  try {
+    return new TextDecoder(label ?? "utf-8").decode(bytes);
+  } catch {
+    return new TextDecoder("utf-8").decode(bytes); // an unknown label
+  }
+}
+
 export function raiseForStatus(r: Resp): Resp {
   if (r.status >= 400) throw new FetchError(`HTTP ${r.status} for ${r.url}`);
   return r;
@@ -46,7 +62,7 @@ export class PoliteClient {
       throw new FetchError(`${url}: ${e instanceof Error ? e.message : e}`);
     }
     const bytes = new Uint8Array(await resp.arrayBuffer());
-    return { status: resp.status, url: resp.url || url, headers: resp.headers, bytes, text: new TextDecoder().decode(bytes) };
+    return { status: resp.status, url: resp.url || url, headers: resp.headers, bytes, text: decode(bytes, resp.headers.get("content-type")) };
   }
 
   private robotsFor(origin: string): Promise<Robots> {
