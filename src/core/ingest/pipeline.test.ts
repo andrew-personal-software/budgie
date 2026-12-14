@@ -194,3 +194,13 @@ test("last_success_at moves only when a fetch works", async () => {
     { id: 2, last_success_at: null, last_fetched_at: NOW },
   ]);
 });
+
+test("store: the item image goes in media.image_url, next to other media", async () => {
+  const a = await storeRawItem(t.db, 1, raw("https://a.dev/img", { image: "https://a.dev/a.png" }), NOW);
+  const b = await storeRawItem(t.db, 1, raw("https://youtube.com/watch?v=y", { kind: "video", media: { video_id: "y" }, image: "https://a.dev/b.png" }), NOW);
+  const c = await storeRawItem(t.db, 1, raw("https://a.dev/none"), NOW);
+  const media = async (id: number) => (await t.db`SELECT media FROM items WHERE id = ${id}`)[0].media;
+  expect(await media(a.id)).toEqual({ image_url: "https://a.dev/a.png" });
+  expect(await media(b.id)).toEqual({ video_id: "y", image_url: "https://a.dev/b.png" });
+  expect(await media(c.id)).toBeNull();
+});

@@ -169,6 +169,7 @@ export class ListingAdapter implements Adapter {
         htmlReason: ex.htmlReason,
         canonicalLink: ex.canonicalLink,
         isTeaser: ex.isTeaser,
+        image: ex.image,
       });
       seen.push(link.url);
     }

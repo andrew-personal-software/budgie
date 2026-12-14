@@ -17,6 +17,8 @@ export type RawItem = {
   isTeaser?: boolean;
   kind?: "article" | "video";
   media?: Media;
+  /** A preview picture (absolute URL), saved as `media.image_url`. */
+  image?: string | null;
 };
 
 // `config` and `state` are stored as JSON on the source row, in the Python app's key names.

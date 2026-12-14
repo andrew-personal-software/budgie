@@ -27,6 +27,7 @@ export async function storeRawItem(db: Db, sourceId: number, rawIn: RawItem, now
   const clean = (s: string) => s.replace(/\0/g, "");
   const raw = { ...rawIn, url: clean(rawIn.url), title: clean(rawIn.title), text: clean(rawIn.text), html: rawIn.html && clean(rawIn.html), author: rawIn.author && clean(rawIn.author) };
   const url = canonical(raw);
+  const media = raw.image ? { ...(raw.media ?? {}), image_url: raw.image } : (raw.media ?? null);
   const key = dedupKey(raw.title, raw.author);
   let [item] = await db<{ id: number }[]>`SELECT id FROM items WHERE canonical_url = ${url}`;
   if (!item && key) [item] = await db<{ id: number }[]>`SELECT id FROM items WHERE dedup_key = ${key} ORDER BY id LIMIT 1`;
@@ -39,7 +40,7 @@ export async function storeRawItem(db: Db, sourceId: number, rawIn: RawItem, now
       (canonical_url, url, title, author, site_domain, published_at, first_seen_at, text, word_count, dedup_key, is_teaser, kind, media,
         content_html, html_checked_at, html_reason)
       VALUES (${url}, ${raw.url}, ${raw.title}, ${raw.author}, ${domainOf(url)}, ${published}, ${now}, ${raw.text}, ${wordCount(raw.text)},
-        ${key}, ${raw.isTeaser ?? false}, ${raw.kind ?? "article"}, ${raw.media ? db.json(raw.media) : null}, ${html}, ${now}, ${reason})
+        ${key}, ${raw.isTeaser ?? false}, ${raw.kind ?? "article"}, ${media ? db.json(media as never) : null}, ${html}, ${now}, ${reason})
       RETURNING id`;
   } else if (html) {
     // content_html is write-once: a later sighting only fills a NULL.

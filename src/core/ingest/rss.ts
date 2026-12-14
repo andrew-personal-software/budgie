@@ -1,6 +1,6 @@
 import { XMLParser } from "fast-xml-parser";
 import { type Adapter, capSeen, FIRST_RUN_LIMIT, type FetchResult, type RawItem, type SourceConfig } from "./base";
-import { fetchAndExtract, htmlToText, looksLikeTeaser, parseDocument, wordCount } from "./extract";
+import { fetchAndExtract, firstImage, htmlToText, looksLikeTeaser, parseDocument, wordCount } from "./extract";
 import { decode, FetchError, fetchReason, type PoliteClient, raiseForStatus, type Resp } from "./http";
 import { domainOf } from "./urls";
 
@@ -193,6 +193,7 @@ export class RssAdapter implements Adapter {
       text,
       html: e.html || null,
       isTeaser: isPaidPreview(e.html, link) || looksLikeTeaser(e.html, text),
+      image: firstImage(e.html, link),
     };
     if (wordCount(text) >= FULL_TEXT_MIN_WORDS) return item;
     // A summary is never the reader copy: it would read as the whole post. Only the page's article can be.
@@ -214,6 +215,7 @@ export class RssAdapter implements Adapter {
       publishedAt: item.publishedAt ?? ex.publishedAt,
       canonicalLink: ex.canonicalLink,
       isTeaser: item.isTeaser || ex.isTeaser,
+      image: ex.image ?? item.image,
     };
   }
 }
