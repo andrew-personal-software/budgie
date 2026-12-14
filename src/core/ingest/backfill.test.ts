@@ -47,3 +47,17 @@ test("backfill takes a limit", async () => {
   expect(await backfillHtml(t.db, web.client(), NOW, 1)).toEqual({ filled: 1, empty: 0, failed: 0 });
   expect(web.urls()).toEqual([`${SITE}/good`]);
 });
+
+test("backfill marks dead links and robots-blocked pages checked, so they never block a --limit run", async () => {
+  await t.db`INSERT INTO items (id, canonical_url, url, title, site_domain, first_seen_at) VALUES
+    (6, 'gone', 'https://a.dev/gone', 'Gone', 'a.dev', now()), (7, 'blocked', 'https://b.dev/blocked', 'Blocked', 'b.dev', now())`;
+  await t.db`INSERT INTO impressions (issue_id, item_id, slot, score) VALUES (1, 6, 6, 0), (1, 7, 7, 0)`;
+  const routes = { [`${SITE}/good`]: good, [`${SITE}/junk`]: junk, [`${SITE}/down`]: { status: 503 }, [`${SITE}/gone`]: { status: 404 },
+    "https://b.dev/robots.txt": "User-agent: *\nDisallow: /\n" };
+  expect(await backfillHtml(t.db, new FakeWeb(routes).client(), NOW)).toEqual({ filled: 1, empty: 3, failed: 1 });
+  const checked = await t.db`SELECT id FROM items WHERE html_checked_at IS NOT NULL ORDER BY id`;
+  expect(checked.map((r) => r.id)).toEqual([1, 2, 6, 7]);
+  const again = new FakeWeb(routes);
+  expect(await backfillHtml(t.db, again.client(), NOW, 1)).toEqual({ filled: 0, empty: 0, failed: 1 });
+  expect(again.urls()).toEqual([`${SITE}/down`]);
+});
