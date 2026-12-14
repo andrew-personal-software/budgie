@@ -31,8 +31,8 @@ export function SourceItem({ id, title, url, meta, errors, owner, flagColumn }: 
       {errors.length > 0 && (
         <button type="button" aria-expanded={open} aria-controls={`source-${id}-errors`} onClick={() => setOpen(!open)}
           className="col-start-1 row-span-2 row-start-1 flex cursor-pointer flex-col items-start gap-1 border-0 bg-transparent p-0">
-          {ingest && <span className={flag}>ingest {open ? "▴" : "▾"}</span>}
-          {reader && <span className={flag}>reader {open ? "▴" : "▾"}</span>}
+          {ingest && <span className={flag}>fetch {open ? "▴" : "▾"}</span>}
+          {reader && <span className={flag}>parse {open ? "▴" : "▾"}</span>}
         </button>
       )}
       <a href={url} target="_blank" rel="noopener noreferrer"
@@ -44,7 +44,7 @@ export function SourceItem({ id, title, url, meta, errors, owner, flagColumn }: 
       {open && (
         <div id={`source-${id}-errors`} className="col-span-full mt-2 space-y-3 rounded-md bg-brick-soft/50 p-3 text-[.9rem]">
           <ErrorList errors={errors} />
-          {owner && ingest && <Reingest path={`/api/sources/${id}/ingest`} label="Re-ingest this source" />}
+          {owner && ingest && <Reingest path={`/api/sources/${id}/ingest`} label="Refetch this source" />}
         </div>
       )}
     </li>
