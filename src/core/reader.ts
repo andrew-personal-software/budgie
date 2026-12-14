@@ -81,6 +81,23 @@ export const readableSql = (db: Db, alias = "i") =>
 
 export const readerPath = (itemId: number) => `/read/${itemId}`;
 
+/**
+ * Per source: of its newest `window` articles (not teasers) that ingest or the backfill checked for HTML, how many are readable.
+ * Items from before the reader were never checked and don't count. Sources with nothing checked are absent.
+ */
+export async function readerCoverage(db: Db, window = 20): Promise<Map<number, { readable: number; checked: number }>> {
+  const rows = await db<{ source_id: number; readable: number; checked: number }[]>`
+    SELECT source_id, count(*) FILTER (WHERE content_html IS NOT NULL)::int AS readable, count(*)::int AS checked
+    FROM (
+      SELECT x.source_id, i.content_html,
+        row_number() OVER (PARTITION BY x.source_id ORDER BY i.first_seen_at DESC, i.id DESC) AS n
+      FROM item_sources x JOIN items i ON i.id = x.item_id
+      WHERE i.kind = 'article' AND NOT i.is_teaser AND i.html_checked_at IS NOT NULL
+    ) recent
+    WHERE n <= ${window} GROUP BY source_id`;
+  return new Map(rows.map((r) => [r.source_id, { readable: r.readable, checked: r.checked }]));
+}
+
 export type ReaderItem = {
   id: number;
   url: string;

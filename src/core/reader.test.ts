@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { isReadable, READER_MIN_WORDS, readableSql, readerHtml, readerItem, readerPath, sanitizeArticle } from "./reader";
+import { isReadable, READER_MIN_WORDS, readableSql, readerCoverage, readerHtml, readerItem, readerPath, sanitizeArticle } from "./reader";
 import { testDb } from "./testdb";
 
 const BASE = "https://blog.example.com/posts/a";
@@ -77,4 +77,23 @@ test("readerItem: latest impression and thumb, none for an item never in an issu
   });
   expect(await readerItem(t.db, 2)).toMatchObject({ readable: false, contentHtml: null, impressionId: null, thumb: null, source: "Blog" });
   expect(await readerItem(t.db, 99)).toBeNull();
+});
+
+test("readerCoverage: newest 20 checked articles per source; unchecked, videos and teasers don't count", async () => {
+  await t.db`INSERT INTO sources (id, adapter, input_url, config_key, title, site_domain, created_at) VALUES
+    (1, 'rss', 'x', 'x', 'A', 'a.dev', now()), (2, 'rss', 'y', 'y', 'B', 'b.dev', now())`;
+  const base = new Date("2026-12-01T00:00:00Z").getTime();
+  const at = (i: number) => new Date(base + i * 60_000);
+  // 25 checked articles, oldest first. Of the newest 20 (i = 5..24), the ones with i % 10 >= 8 are unreadable: 4 of them.
+  for (let i = 0; i < 25; i++) {
+    await t.db`INSERT INTO items (id, canonical_url, url, title, site_domain, first_seen_at, content_html, html_checked_at)
+      VALUES (${100 + i}, ${"a" + i}, 'u', 'T', 'a.dev', ${at(i)}, ${i % 10 >= 8 ? null : "<p>x</p>"}, ${at(i)})`;
+  }
+  await t.db`INSERT INTO items (id, canonical_url, url, title, site_domain, first_seen_at, kind, is_teaser, content_html, html_checked_at) VALUES
+    (200, 'unchecked', 'u', 'T', 'a.dev', ${at(30)}, 'article', false, NULL, NULL),
+    (201, 'video', 'u', 'T', 'a.dev', ${at(31)}, 'video', false, NULL, ${at(31)}),
+    (202, 'teaser', 'u', 'T', 'a.dev', ${at(32)}, 'article', true, NULL, ${at(32)}),
+    (300, 'b-unchecked', 'u', 'T', 'b.dev', ${at(1)}, 'article', false, NULL, NULL)`;
+  await t.db`INSERT INTO item_sources (item_id, source_id, seen_at, raw_url) SELECT id, CASE WHEN id = 300 THEN 2 ELSE 1 END, now(), 'r' FROM items`;
+  expect(await readerCoverage(t.db)).toEqual(new Map([[1, { readable: 16, checked: 20 }]]));
 });
