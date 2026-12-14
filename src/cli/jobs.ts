@@ -3,6 +3,7 @@ import { hashPassword } from "../core/auth";
 import { issueDateFor } from "../core/clock";
 import { connect, type Sql } from "../core/db";
 import { type EmailConfig, emailJob, resendSender, sendDailyEmail } from "../core/email";
+import { backfillHtml } from "../core/ingest/backfill";
 import { PoliteClient } from "../core/ingest/http";
 import { ingestAll } from "../core/ingest/pipeline";
 import { defaultAdapters, preview, seedFromYaml, subscribe } from "../core/ingest/sources";
@@ -18,6 +19,7 @@ const USAGE = `usage: jobs.js <command>
   preview URL | subscribe URL   find a source's feed, or subscribe to it (JSON out)
   ticket URL... [--sources sources.yaml] [--project BUDGIE] [--parent BUDGIE-N] [--sparrow sparrow]
                                 file a Sparrow task for each URL no adapter can read, and add it to pending:
+  backfill-html [--limit N]     fetch reader HTML for past issue posts that have none (safe to re-run)
   hash-password                 print a hash for APP_PASSWORD_HASH`;
 
 function env(name: string): string {
@@ -97,6 +99,13 @@ async function withDb(cmd: string, rest: string[], sql: Sql): Promise<number> {
     const titles = new Map((await sql<{ id: number; title: string }[]>`SELECT id, title FROM sources`).map((r) => [r.id, r.title]));
     for (const [id, r] of results) console.log(`${typeof r === "number" ? "ok     " : "FAILED "} ${titles.get(id)}: ${r}`);
     return [...results.values()].every((r) => typeof r === "number") ? 0 : 1;
+  }
+  if (cmd === "backfill-html") {
+    const limit = flag("--limit") ? Number(value("--limit")) : undefined;
+    if (limit !== undefined && !(Number.isInteger(limit) && limit > 0)) throw new Error(USAGE);
+    const r = await backfillHtml(sql, new PoliteClient(), now, limit);
+    console.log(`filled ${r.filled}, empty ${r.empty}, failed ${r.failed}`);
+    return 0;
   }
   if (cmd === "subscribe" && rest[0]) {
     const s = await subscribe(sql, rest[0], new PoliteClient(), defaultAdapters(), now);
