@@ -104,3 +104,12 @@ test("fetch: html from a full-text feed or the extracted page; a summary is neve
   expect(item.html).toContain("Distributed systems fail");
   expect(item.html).toContain("<p>");
 });
+
+test("fetch: why a summary entry has no reader HTML", async () => {
+  const url = "https://gen.example.com/feed";
+  const [gone, junk] = entries(2);
+  gone.body = junk.body = "<![CDATA[<p>a short summary</p>]]>";
+  const web = new FakeWeb({ [url]: rss([gone, junk]), [gone.link]: { status: 404 }, [junk.link]: "<html><body><nav>Home</nav></body></html>" });
+  const got = Object.fromEntries((await new RssAdapter().fetch({ feed_url: url }, {}, web.client())).items.map((i) => [i.title, i.htmlReason]));
+  expect(got).toEqual({ "Entry 1": "HTTP 404", "Entry 2": "no article found" });
+});

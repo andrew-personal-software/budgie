@@ -89,12 +89,19 @@ export function sanitizeArticle(html: string, baseUrl: string): string {
   });
 }
 
-/** Sanitized HTML worth reading, or null when there is none or it is too short. */
-export function readerHtml(html: string | null, baseUrl: string): string | null {
-  if (!html) return null;
+/**
+ * Sanitized HTML worth reading, or null with the reason: `missing` (why the adapter had no HTML, default "no article found")
+ * or "too short: N words".
+ */
+export function readerResult(html: string | null, baseUrl: string, missing?: string | null): { html: string | null; reason: string | null } {
+  if (!html) return { html: null, reason: missing || "no article found" };
   const clean = sanitizeArticle(html, baseUrl);
-  return wordCount(htmlToText(clean)) >= READER_MIN_WORDS ? clean : null;
+  const words = wordCount(htmlToText(clean));
+  return words >= READER_MIN_WORDS ? { html: clean, reason: null } : { html: null, reason: `too short: ${words} word${words === 1 ? "" : "s"}` };
 }
+
+/** Sanitized HTML worth reading, or null when there is none or it is too short. */
+export const readerHtml = (html: string | null, baseUrl: string): string | null => readerResult(html, baseUrl).html;
 
 export type Readability = { kind: string; is_teaser: boolean; content_html: string | null };
 
@@ -106,21 +113,32 @@ export const readableSql = (db: Db, alias = "i") =>
 
 export const readerPath = (itemId: number) => `/read/${itemId}`;
 
+export type ReaderFailure = { id: number; title: string; url: string; checkedAt: Date; reason: string | null };
+export type Coverage = { readable: number; checked: number; failing: ReaderFailure[] };
+
 /**
- * Per source: of its newest `window` articles (not teasers) that ingest or the backfill checked for HTML, how many are readable.
- * Items from before the reader were never checked and don't count. Sources with nothing checked are absent.
+ * Per source: of its newest `window` articles (not teasers) that ingest or the backfill checked for HTML, how many are readable,
+ * and which aren't (newest first). Items from before the reader were never checked and don't count. Sources with nothing
+ * checked are absent.
  */
-export async function readerCoverage(db: Db, window = 20): Promise<Map<number, { readable: number; checked: number }>> {
-  const rows = await db<{ source_id: number; readable: number; checked: number }[]>`
-    SELECT source_id, count(*) FILTER (WHERE content_html IS NOT NULL)::int AS readable, count(*)::int AS checked
-    FROM (
-      SELECT x.source_id, i.content_html,
+export async function readerCoverage(db: Db, window = 20): Promise<Map<number, Coverage>> {
+  const rows = await db<{ source_id: number; id: number; title: string; url: string; html_checked_at: Date; html_reason: string | null; readable: boolean }[]>`
+    SELECT source_id, id, title, url, html_checked_at, html_reason, readable FROM (
+      SELECT x.source_id, i.id, i.title, i.url, i.html_checked_at, i.html_reason, i.content_html IS NOT NULL AS readable,
         row_number() OVER (PARTITION BY x.source_id ORDER BY i.first_seen_at DESC, i.id DESC) AS n
       FROM item_sources x JOIN items i ON i.id = x.item_id
       WHERE i.kind = 'article' AND NOT i.is_teaser AND i.html_checked_at IS NOT NULL
     ) recent
-    WHERE n <= ${window} GROUP BY source_id`;
-  return new Map(rows.map((r) => [r.source_id, { readable: r.readable, checked: r.checked }]));
+    WHERE n <= ${window} ORDER BY source_id, n`;
+  const out = new Map<number, Coverage>();
+  for (const r of rows) {
+    const c = out.get(r.source_id) ?? { readable: 0, checked: 0, failing: [] };
+    c.checked++;
+    if (r.readable) c.readable++;
+    else c.failing.push({ id: r.id, title: r.title, url: r.url, checkedAt: r.html_checked_at, reason: r.html_reason });
+    out.set(r.source_id, c);
+  }
+  return out;
 }
 
 export type ReaderItem = {

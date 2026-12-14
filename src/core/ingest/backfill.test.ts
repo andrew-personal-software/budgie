@@ -56,6 +56,8 @@ test("backfill marks dead links and robots-blocked pages checked, so they never 
     "https://b.dev/robots.txt": "User-agent: *\nDisallow: /\n" };
   expect(await backfillHtml(t.db, new FakeWeb(routes).client(), NOW)).toEqual({ filled: 1, empty: 3, failed: 1 });
   const checked = await t.db`SELECT id FROM items WHERE html_checked_at IS NOT NULL ORDER BY id`;
+  const reasons = Object.fromEntries((await t.db`SELECT id, html_reason FROM items WHERE id IN (2, 6, 7)`).map((r) => [r.id, r.html_reason]));
+  expect(reasons).toEqual({ 2: "no article found", 6: "HTTP 404", 7: "blocked by robots.txt" });
   expect(checked.map((r) => r.id)).toEqual([1, 2, 6, 7]);
   const again = new FakeWeb(routes);
   expect(await backfillHtml(t.db, again.client(), NOW, 1)).toEqual({ filled: 0, empty: 0, failed: 1 });

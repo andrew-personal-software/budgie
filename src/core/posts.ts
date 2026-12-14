@@ -1,9 +1,9 @@
 import { signEmailLink, signLink, signReaderEmailLink, signReaderLink } from "./auth";
-import { ET, issueDateFor, lastLiveDate } from "./clock";
+import { ET, issueDateFor, lastIngestDue, lastLiveDate } from "./clock";
 import type { Db } from "./db";
 import { latestThumbs } from "./feedback";
 import { lengthLabel, type Media } from "./length";
-import { readableSql, readerPath } from "./reader";
+import { type Coverage, readableSql, readerPath } from "./reader";
 
 export { lengthLabel, type Media } from "./length";
 
@@ -95,11 +95,76 @@ export async function archiveRows(db: Db, now: Date): Promise<{ day: string; n: 
     WHERE s.status = 'ok' AND s.issue_date <= ${lastLiveDate(now)} GROUP BY s.id ORDER BY s.issue_date DESC`;
 }
 
-export type SourceRow = { id: number; title: string; site_domain: string; adapter: string; last_fetched_at: Date | null; last_error: string | null };
+export type SourceRow = {
+  id: number; title: string; input_url: string; site_domain: string; adapter: string;
+  /** Moves on every fetch, failed or not. */
+  last_fetched_at: Date | null;
+  /** Moves only when a fetch worked. */
+  last_success_at: Date | null;
+  last_error: string | null;
+  has_posts: boolean;
+};
 
 export async function activeSources(db: Db): Promise<SourceRow[]> {
-  return db<SourceRow[]>`SELECT id, title, site_domain, adapter, last_fetched_at, last_error FROM sources
-    WHERE status = 'active' ORDER BY title`;
+  return db<SourceRow[]>`SELECT s.id, s.title, s.input_url, s.site_domain, s.adapter, s.last_fetched_at, s.last_success_at, s.last_error,
+      EXISTS (SELECT 1 FROM item_sources x WHERE x.source_id = s.id) AS has_posts
+    FROM sources s WHERE s.status = 'active' ORDER BY s.title`;
+}
+
+const when = new Intl.DateTimeFormat("en-US", { timeZone: ET, month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+// Sources whose posts are never articles: a reader issue would always show.
+const VIDEO_ADAPTERS = new Set(["youtube"]);
+
+/** Active sources that need a re-ingest: failed, never fetched, or missed the last scheduled run. */
+export async function staleSourceIds(db: Db, now: Date): Promise<number[]> {
+  const due = lastIngestDue(now);
+  return (await activeSources(db)).filter((s) => ingestProblem(s, due)).map((s) => s.id);
+}
+
+/** Why a source needs a re-ingest, in one sentence, or null: the last fetch failed, it was never fetched, or it missed `due`. */
+export function ingestProblem(s: Pick<SourceRow, "last_error" | "last_fetched_at">, due: Date): string | null {
+  if (s.last_error) return "The last fetch failed.";
+  if (!s.last_fetched_at) return "Never fetched.";
+  if (s.last_fetched_at < due) return "Missed the last scheduled ingest.";
+  return null;
+}
+
+/**
+ * One problem with a source, in the shape the sources page shows every error: when (ET, or null when there is no moment),
+ * what kind, the message (with an optional link after it), and facts under it.
+ */
+export type SourceError = {
+  type: "ingest" | "reader";
+  at: string | null;
+  message: string;
+  link: { text: string; url: string } | null;
+  details: [label: string, value: string][];
+};
+
+/**
+ * A source's problems, ingest first. Ingest: the fetch failed (at the failed fetch), it missed the scheduled run `due`
+ * (from `lastIngestDue`), or it was never fetched. Reader: each recent article that doesn't open in it, with why.
+ */
+export function sourceErrors(s: SourceRow, due: Date, coverage: Coverage | undefined): SourceError[] {
+  const out: SourceError[] = [];
+  const lastSuccess: [string, string] = ["Last success", s.last_success_at ? when.format(s.last_success_at) : "never"];
+  const ingest = (at: Date | null, message: string, details: [string, string][]) =>
+    out.push({ type: "ingest", at: at && when.format(at), message, link: null, details });
+  if (s.last_error) ingest(s.last_fetched_at, s.last_error, [lastSuccess]);
+  else if (!s.last_fetched_at) ingest(null, "never fetched", []);
+  else if (s.last_fetched_at < due) ingest(due, "missed the scheduled ingest", [lastSuccess]);
+  if (!VIDEO_ADAPTERS.has(s.adapter)) {
+    // No posts at all is not a reader problem. Posts but none checked: they all came in before the reader existed.
+    if (!coverage && s.has_posts) {
+      out.push({ type: "reader", at: null, message: "all its posts are from before the reader was added, so none were checked", link: null, details: [] });
+    }
+    for (const f of coverage?.failing ?? []) {
+      // Rows checked before reasons were saved have none.
+      out.push({ type: "reader", at: when.format(f.checkedAt), message: `fetch failed (${f.reason ?? "reason not recorded"}) for`,
+        link: { text: f.title, url: f.url }, details: [] });
+    }
+  }
+  return out;
 }
 
 export async function unsubscribe(db: Db, id: number, now: Date): Promise<boolean> {

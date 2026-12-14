@@ -166,6 +166,7 @@ export class ListingAdapter implements Adapter {
         publishedAt: link.publishedAt ?? ex.publishedAt, // the card's date beats the page's
         text: ex.text,
         html: ex.html,
+        htmlReason: ex.htmlReason,
         canonicalLink: ex.canonicalLink,
         isTeaser: ex.isTeaser,
       });

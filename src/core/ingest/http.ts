@@ -35,6 +35,10 @@ export function decode(bytes: Uint8Array, contentType: string | null): string {
   }
 }
 
+/** A failed fetch in a few words, for the sources page: "HTTP 404", "blocked by robots.txt", "network error". */
+export const fetchReason = (e: FetchError) =>
+  e instanceof RobotsDisallowed ? "blocked by robots.txt" : e.status !== undefined ? `HTTP ${e.status}` : "network error";
+
 export function raiseForStatus(r: Resp): Resp {
   if (r.status >= 400) throw new FetchError(`HTTP ${r.status} for ${r.url}`, r.status);
   return r;
@@ -43,10 +47,11 @@ export function raiseForStatus(r: Resp): Resp {
 type Robots = { isAllowed(url: string, ua?: string): boolean | undefined } | null;
 export type ClientOptions = { fetch?: typeof fetch; minIntervalMs?: number; timeoutMs?: number; sleep?: (ms: number) => Promise<void> };
 
-/** Sends a browser UA, obeys robots.txt, and spaces requests to one host by `minIntervalMs`. */
+/** Sends a browser UA, obeys robots.txt, and sends one request at a time per host, spaced by `minIntervalMs`. Safe to share between concurrent callers. */
 export class PoliteClient {
   private last = new Map<string, number>();
   private robots = new Map<string, Promise<Robots>>();
+  private turns = new Map<string, Promise<void>>();
   private fetch: typeof fetch;
   private minIntervalMs: number;
   private timeoutMs: number;
@@ -94,11 +99,28 @@ export class PoliteClient {
     this.last.set(host, Date.now());
   }
 
+  /** Runs `fn` after every earlier request to `host` has finished, so concurrent callers still send one at a time. */
+  private async inTurn<T>(host: string, fn: () => Promise<T>): Promise<T> {
+    const before = this.turns.get(host) ?? Promise.resolve();
+    let done!: () => void;
+    const mine = new Promise<void>((r) => { done = r; });
+    this.turns.set(host, before.then(() => mine));
+    await before;
+    try {
+      return await fn();
+    } finally {
+      done();
+    }
+  }
+
   async get(url: string, headers?: Record<string, string>): Promise<Resp> {
     const u = new URL(url);
     const robots = await this.robotsFor(u.origin);
     if (robots && robots.isAllowed(url, "*") === false) throw new RobotsDisallowed(url);
-    await this.throttle(u.hostname.toLowerCase());
-    return this.raw(url, headers);
+    const host = u.hostname.toLowerCase();
+    return this.inTurn(host, async () => {
+      await this.throttle(host);
+      return this.raw(url, headers);
+    });
   }
 }
