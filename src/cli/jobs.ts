@@ -5,7 +5,7 @@ import { connect, type Sql } from "../core/db";
 import { type EmailConfig, emailJob, resendSender, sendDailyEmail } from "../core/email";
 import { backfillHtml } from "../core/ingest/backfill";
 import { PoliteClient } from "../core/ingest/http";
-import { ingestAll } from "../core/ingest/pipeline";
+import { ingestAll, ingestExitCode } from "../core/ingest/pipeline";
 import { defaultAdapters, preview, seedFromYaml, subscribe } from "../core/ingest/sources";
 import { createTicket, pendingTicket, probe, SPARROW_PROJECT, trackPending } from "../core/ingest/triage";
 import { buildIssue } from "../core/issue";
@@ -98,7 +98,8 @@ async function withDb(cmd: string, rest: string[], sql: Sql): Promise<number> {
     const results = await ingestAll(sql, client, new Map(adapters.map((a) => [a.name, a])), now);
     const titles = new Map((await sql<{ id: number; title: string }[]>`SELECT id, title FROM sources`).map((r) => [r.id, r.title]));
     for (const [id, r] of results) console.log(`${typeof r === "number" ? "ok     " : "FAILED "} ${titles.get(id)}: ${r}`);
-    return [...results.values()].every((r) => typeof r === "number") ? 0 : 1;
+    // Alerts (non-zero exit) only when every source failed; a thrown error (DB down, crash) exits 1 via main().
+    return ingestExitCode(results);
   }
   if (cmd === "backfill-html") {
     const limit = flag("--limit") ? Number(value("--limit")) : undefined;

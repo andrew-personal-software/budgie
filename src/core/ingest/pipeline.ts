@@ -79,6 +79,15 @@ async function ingestOrRecord(db: Sql, s: SourceRow, client: PoliteClient, adapt
 }
 
 /** Ingests every active source. One failing source never stops the run. */
+/**
+ * The `ingest` job's exit code: 1 only when every active source failed this run (likely the network or a shared bug),
+ * 0 otherwise. Single-source failures stay in `sources.last_error` and the log; they should not alert.
+ */
+export function ingestExitCode(results: Map<number, number | string>): number {
+  const values = [...results.values()];
+  return values.length > 0 && values.every((r) => typeof r === "string") ? 1 : 0;
+}
+
 export async function ingestAll(db: Sql, client: PoliteClient, adapters: Map<string, Adapter>, now: Date): Promise<Map<number, number | string>> {
   const sources = await db<SourceRow[]>`SELECT id, title, adapter, config, state FROM sources WHERE status = 'active' ORDER BY id`;
   const results = new Map<number, number | string>();
