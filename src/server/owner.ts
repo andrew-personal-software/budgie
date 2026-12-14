@@ -1,13 +1,16 @@
-import { cookies, headers } from "next/headers";
-import { isOwner, SESSION_COOKIE } from "@/core/auth";
-import { env } from "./env";
+import { headers } from "next/headers";
+import { AuthError, type Viewer, viewerFrom } from "@/core/auth";
 
-export async function currentOwner(): Promise<boolean> {
-  const [c, h] = await Promise.all([cookies(), headers()]);
-  return isOwner(c.get(SESSION_COOKIE)?.value, h.get("authorization"), { SESSION_SECRET: env.sessionSecret, API_TOKEN: env.apiToken });
+/** The signed-in Authentik user, or null. src/proxy.ts already turned away everyone else on gated paths. */
+export function viewerOf(h: Headers): Viewer | null {
+  try {
+    return viewerFrom(h, process.env.BUDGIE_PROXY_SECRET, process.env.NODE_ENV === "production");
+  } catch (err) {
+    if (err instanceof AuthError) return null;
+    throw err;
+  }
 }
 
-export function ownerOf(req: Request): boolean {
-  const cookie = /(?:^|;\s*)nl_session=([^;]+)/.exec(req.headers.get("cookie") ?? "")?.[1];
-  return isOwner(cookie && decodeURIComponent(cookie), req.headers.get("authorization"), { SESSION_SECRET: env.sessionSecret, API_TOKEN: env.apiToken });
-}
+export const currentOwner = async () => viewerOf(await headers())?.owner ?? false;
+
+export const ownerOf = (req: Request) => viewerOf(req.headers)?.owner ?? false;

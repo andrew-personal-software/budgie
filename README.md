@@ -23,6 +23,25 @@ A hawk podman app (like dodo) on the mini PC, served to the tailnet only at `htt
 
 Secrets are in `/etc/budgie/budgie.env` (`.env.example`). Every push to `main` deploys through hawk.
 
+## Sign-in
+
+Authentik signs you in, like sparrow and crow. Caddy (hawk `AUTH=authentik`) checks the session and sends `X-Authentik-Username`, `X-Authentik-Groups` and `X-Budgie-Proxy-Secret`. Budgie trusts the headers only when the secret matches `BUDGIE_PROXY_SECRET` (`src/core/auth.ts`, `src/proxy.ts`).
+
+- Group `budgie-admin` is the owner: thumbs, History, adding and removing sources, and clicks count as reads.
+- Group `budgie-user` can read the pages. Other users get 403.
+- No sign-in: `/api/version`, `/healthz`, and the email's `/e` and `/re` links (hawk `AUTH_OPEN`). Those links count as the owner's reads. `/re` then opens `/read`, which needs sign-in.
+- The phone share sheet sends an Authentik app password (`docs/share-shortcut.md`).
+- `/api` writes need the owner and `Content-Type: application/json` (the CSRF guard).
+
+Moving from the old password login (BUDGIE-21), in this order, so nobody is locked out:
+
+1. Authentik: application `budgie`, proxy provider, forward auth (single application), external host `https://budgie.andrewminghanjiang.com`. Make groups `budgie-admin` (you) and `budgie-user`, bind both, and add the app to the embedded outpost.
+2. Make a secret (`openssl rand -base64 32`). Put it in `/etc/caddy/caddy.env` and `/etc/budgie/budgie.env` as `BUDGIE_PROXY_SECRET`.
+3. Ship the hawk PR (`AUTH=authentik`, `AUTH_OPEN` in `apps/budgie.env`), then `sudo hawk-update` and `sudo hawk setup budgie <checkout>`. The old budgie keeps working behind Authentik. Only the share sheet's old bearer token stops.
+4. Change the phone shortcut to the app password (`docs/share-shortcut.md`).
+5. Merge this change. Check `/`, `/sources` (Unsubscribe shows), thumbs, History, a `/e` link from an old email in a private window, and the share sheet.
+6. Remove `APP_PASSWORD_HASH`, `SESSION_SECRET` and `API_TOKEN` from `/etc/budgie/budgie.env`.
+
 ## Commands
 
 On the mini PC, run a job now: `sudo systemctl start budgie-ingest` (or `budgie-build`, `budgie-email`). Logs: `journalctl -u budgie-ingest`.
@@ -36,7 +55,6 @@ On your laptop: `pnpm budgie <command>`. It uses the dev DB (schema `budgie`) un
 | `build [--date YYYY-MM-DD]` | Build an issue (safe to re-run; replaces a failed one) |
 | `email [--job]` | Send today's email now |
 | `preview URL` / `subscribe URL` | Find a source's feed, or subscribe to it (JSON out) |
-| `hash-password` | Print a password hash for `APP_PASSWORD_HASH` |
 | `ticket URL... [--parent BUDGIE-N]` | For each URL no adapter can read, file a Sparrow task with a probe report and add the URL to `pending:` in `sources.yaml` |
 
 ## Develop
@@ -49,7 +67,7 @@ pnpm install
 pnpm dev
 ```
 
-`pnpm dev` starts the dev Postgres (container `budgie-dev-pg`, pgvector, on `127.0.0.1:55433`), migrates schema `budgie` and runs `next dev`. Put dev secrets in `.env.local` (`APP_PASSWORD_HASH` with each `$` escaped as `\$`, `SESSION_SECRET`, `LINK_SIGNING_SECRET`, `API_TOKEN`).
+`pnpm dev` starts the dev Postgres (container `budgie-dev-pg`, pgvector, on `127.0.0.1:55433`), migrates schema `budgie` and runs `next dev`. Put dev secrets in `.env.local` (`LINK_SIGNING_SECRET`). Without `BUDGIE_PROXY_SECRET`, dev treats you as the owner.
 
 Tests: `pnpm test` (needs the dev Postgres; each test gets its own schema).
 

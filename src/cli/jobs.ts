@@ -1,5 +1,3 @@
-import { createInterface } from "node:readline";
-import { hashPassword } from "../core/auth";
 import { issueDateFor } from "../core/clock";
 import { connect, type Sql } from "../core/db";
 import { type EmailConfig, emailJob, resendSender, sendDailyEmail } from "../core/email";
@@ -19,26 +17,12 @@ const USAGE = `usage: jobs.js <command>
   preview URL | subscribe URL   find a source's feed, or subscribe to it (JSON out)
   ticket URL... [--sources sources.yaml] [--project BUDGIE] [--parent BUDGIE-N] [--sparrow sparrow]
                                 file a Sparrow task for each URL no adapter can read, and add it to pending:
-  backfill-html [--limit N]     fetch reader HTML for past issue posts that have none (safe to re-run)
-  hash-password                 print a hash for APP_PASSWORD_HASH`;
+  backfill-html [--limit N]     fetch reader HTML for past issue posts that have none (safe to re-run)`;
 
 function env(name: string): string {
   const v = process.env[name];
   if (!v) throw new Error(`${name} must be set`);
   return v;
-}
-
-/** Reads a line from the terminal without echoing it. */
-function askHidden(prompt: string): Promise<string> {
-  const rl = createInterface({ input: process.stdin, output: process.stdout, terminal: true });
-  const out = rl as unknown as { _writeToOutput: (s: string) => void; output: NodeJS.WriteStream };
-  process.stdout.write(prompt);
-  out._writeToOutput = () => {};
-  return new Promise((resolve) => rl.question("", (answer) => {
-    rl.close();
-    process.stdout.write("\n");
-    resolve(answer);
-  }));
 }
 
 async function ticket(args: string[]): Promise<number> {
@@ -119,12 +103,6 @@ async function withDb(cmd: string, rest: string[], sql: Sql): Promise<number> {
 
 async function main([cmd, ...rest]: string[]): Promise<number> {
   if (cmd === "ticket") return ticket(rest);
-  if (cmd === "hash-password") {
-    const pw = await askHidden("Password: ");
-    if (!pw) throw new Error("empty password");
-    console.log(hashPassword(pw));
-    return 0;
-  }
   if (cmd === "preview" && rest[0]) {
     const cfg = await preview(rest[0], new PoliteClient(), defaultAdapters());
     console.log(JSON.stringify(cfg ? { found: true, adapter: cfg.adapter, title: cfg.title, site_domain: cfg.siteDomain, preview_titles: cfg.previewTitles } : { found: false }));

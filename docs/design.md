@@ -149,21 +149,20 @@ Append-only where possible. Tables:
 
 ## Web
 
-### Pages (public, no login)
+### Pages (Authentik sign-in; see the README's Sign-in)
 
-- `GET /` — today's issue. Each post: title (links via `/c/…`), source, author, read time, 👍 👎 (buttons visible but inactive unless logged in). Article text is not shown.
+- `GET /` — today's issue. Each post: title (links via `/c/…`), source, author, read time, 👍 👎 (buttons visible but inactive unless you are the owner). Article text is not shown.
 - `GET /issue/{date}` — a past issue.
 - `GET /archive` — list of past issues.
-- `GET /sources` — list of sources; when logged in, also the paste form and an Unsubscribe button on each.
-- `GET /login`, `POST /login`, `POST /logout`.
+- `GET /sources` — list of sources; for the owner, also the paste form and an Unsubscribe button on each.
 
 ### Clicks
 
-`GET /c/{token}` — token is an HMAC-signed impression id. Always redirects to the article. Logs a `click` event **only if the request carries the owner's session cookie**. The email links through `GET /e/{token}` instead, signed with a separate salt; since only the owner gets the email, those clicks are logged without the cookie (so they show in History). Drop clicks that arrive within seconds of the issue going live, and from known link-scanner user-agents.
+`GET /c/{token}` — token is an HMAC-signed impression id. Always redirects to the article. Logs a `click` event **only if the owner is signed in**. The email links through `GET /e/{token}` instead, signed with a separate salt; since only the owner gets the email, those clicks are logged with no sign-in (so they show in History). Drop clicks that arrive within seconds of the issue going live, and from known link-scanner user-agents.
 
 ### API (owner only)
 
-Auth: signed session cookie (from password login) or `Authorization: Bearer <API_TOKEN>` (for the phone share shortcut).
+Auth: an Authentik user in group `budgie-admin`, from the browser session or an app password (the phone share shortcut). Before BUDGIE-21: a password-login cookie or a bearer `API_TOKEN`.
 
 - `POST /api/feedback` — `{impression_id, value: up|down|clear}`. Called by page JS; no reload.
 - `POST /api/sources/preview` — `{url}` → runs adapters' `discover`, returns the found config + the last 3 post titles, or "no feed found".
@@ -173,7 +172,7 @@ Auth: signed session cookie (from password login) or `Authorization: Bearer <API
 
 ### Phone share shortcut
 
-An iOS Shortcut (or Android "HTTP Shortcuts" app) on the share sheet: takes the shared URL, `POST`s it to `/api/sources` with the bearer token, shows the response. The repo includes setup instructions.
+An iOS Shortcut (or Android "HTTP Shortcuts" app) on the share sheet: takes the shared URL, `POST`s it to `/api/sources` with an Authentik app password, shows the response. The repo includes setup instructions.
 
 ## Email
 
@@ -184,7 +183,7 @@ Resend, sent at 7:00am ET to the owner.
 
 ## Config (env vars)
 
-`BASE_URL`, `APP_PASSWORD_HASH`, `SESSION_SECRET`, `LINK_SIGNING_SECRET`, `API_TOKEN`, `RESEND_API_KEY`, `EMAIL_FROM`, `EMAIL_TO`, `TZ=America/New_York`.
+`BASE_URL`, `LINK_SIGNING_SECRET`, `BUDGIE_PROXY_SECRET`, `RESEND_API_KEY`, `EMAIL_FROM`, `EMAIL_TO`, `TZ=America/New_York`.
 
 ## Deployment
 

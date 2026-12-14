@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { dayTitle, Empty, listItem, Page } from "@/components/ui";
 import { etFormat, readHistory } from "@/core/posts";
 import { db } from "@/server/db";
@@ -11,7 +10,7 @@ export default async function History() {
   if (!(await currentOwner())) {
     return (
       <Page title="History">
-        <Empty><Link href="/login">Log in</Link> to see what you&apos;ve read.</Empty>
+        <Empty>History shows the owner&apos;s reads.</Empty>
       </Page>
     );
   }
