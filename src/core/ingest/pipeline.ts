@@ -64,7 +64,8 @@ async function refreshIcon(db: Sql, s: SourceRow, client: PoliteClient, now: Dat
   if (!s.input_url || (s.icon_checked_at && now.getTime() - s.icon_checked_at.getTime() < ICON_MAX_AGE_MS)) return;
   try {
     const icon = await findIcon(s.input_url, client);
-    await db`UPDATE sources SET icon_url = ${icon}, icon_checked_at = ${now} WHERE id = ${s.id}`;
+    // A failed lookup keeps the icon it had; a broken icon shows the letter tile anyway.
+    await db`UPDATE sources SET icon_url = coalesce(${icon}, icon_url), icon_checked_at = ${now} WHERE id = ${s.id}`;
   } catch (e) {
     console.warn(`source ${s.id} icon lookup failed: ${e instanceof Error ? e.message : e}`);
   }

@@ -223,3 +223,18 @@ test("ingest saves the source icon, and looks again only after 30 days", async (
   await ingestAll(t.db, web, adapters, new Date(NOW.getTime() + 31 * 86400_000));
   expect(homepages).toHaveLength(2);
 });
+
+test("a failed icon recheck keeps the old icon", async () => {
+  const fake = new FakeAdapter(["https://a.dev"], { "https://a.dev": [] });
+  const adapters = new Map([["fake", fake as Adapter]]);
+  let up = true;
+  const web = new PoliteClient({ sleep: async () => {}, fetch: (async (input: string | URL | Request) =>
+    String(input) === "https://a.dev/" && up ? new Response('<link rel="icon" href="/i.png">') : new Response("", { status: 503 })) as typeof fetch });
+  await subscribe(t.db, "https://a.dev", web, [fake], NOW);
+  await ingestAll(t.db, web, adapters, NOW);
+  up = false;
+  const later = new Date(NOW.getTime() + 31 * 86400_000);
+  await ingestAll(t.db, web, adapters, later);
+  const [s] = await t.db`SELECT icon_url, icon_checked_at FROM sources WHERE id = 4`;
+  expect(s).toEqual({ icon_url: "https://a.dev/i.png", icon_checked_at: later });
+});

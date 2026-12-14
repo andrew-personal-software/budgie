@@ -96,3 +96,10 @@ test("first image in HTML, resolved", () => {
   expect(firstImage("<p>none</p>", "https://x.com/p/")).toBeNull();
   expect(firstImage(null, "https://x.com/p/")).toBeNull();
 });
+
+test("first image skips tracking pixels", () => {
+  const pixel = '<img src="https://medium.com/_/stat?event=post.clientViewed" width="1" height="1">';
+  expect(firstImage(`<p>Text</p>${pixel}`, "https://x.com/")).toBeNull();
+  expect(firstImage('<img src="https://pixel.wp.com/b.gif?v=1"><img src="/real.png">', "https://x.com/")).toBe("https://x.com/real.png");
+  expect(firstImage(`${pixel}<img src="/real.png" width="600">`, "https://x.com/")).toBe("https://x.com/real.png");
+});

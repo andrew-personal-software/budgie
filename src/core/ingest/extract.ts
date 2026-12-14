@@ -127,10 +127,20 @@ export function absoluteHttpUrl(value: string | null | undefined, base: string):
   }
 }
 
-/** The first `<img>` in an HTML fragment, absolute; null without one. */
+// Feed tracking pixels: Medium, WordPress.com, FeedBurner.
+const PIXEL = /\/_\/stat\?|pixel\.wp\.com|feedburner\.com\/~r\/|\/~ff\//;
+const tiny = (v: string | null) => v !== null && Number(v) <= 1;
+
+/** The first real `<img>` in an HTML fragment (no tracking pixels), absolute; null without one. */
 export function firstImage(html: string | null, base: string): string | null {
   if (!html) return null;
-  return absoluteHttpUrl(parseDocument(html).querySelector("img[src]")?.getAttribute("src"), base);
+  for (const img of parseDocument(html).querySelectorAll("img[src]")) {
+    const src = img.getAttribute("src")!;
+    if (PIXEL.test(src) || tiny(img.getAttribute("width")) || tiny(img.getAttribute("height"))) continue;
+    const url = absoluteHttpUrl(src, base);
+    if (url) return url;
+  }
+  return null;
 }
 
 /** Title, author, date, main text and canonical link of an article page. Never guesses a date. */
