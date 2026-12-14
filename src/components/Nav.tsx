@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { logout } from "@/app/login/actions";
 
 const LINKS = [
   ["/", "Today"],
@@ -11,7 +10,7 @@ const LINKS = [
   ["/sources", "Sources"],
 ] as const;
 
-export function Nav({ owner }: { owner: boolean }) {
+export function Nav() {
   const path = usePathname();
   const link = "text-muted no-underline hover:text-ink aria-[current=page]:text-ink";
   return (
@@ -21,15 +20,6 @@ export function Nav({ owner }: { owner: boolean }) {
           {label}
         </Link>
       ))}
-      {owner ? (
-        <form action={logout} className="ml-auto">
-          <button className="text-muted hover:text-ink">Log out</button>
-        </form>
-      ) : (
-        <Link href="/login" className={`${link} ml-auto`} aria-current={path === "/login" ? "page" : undefined}>
-          Log in
-        </Link>
-      )}
     </nav>
   );
 }

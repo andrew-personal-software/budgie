@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "vitest";
-import { makeSession, signEmailLink, signLink, signReaderEmailLink, signReaderLink } from "@/core/auth";
+import { signEmailLink, signLink, signReaderEmailLink, signReaderLink } from "@/core/auth";
 import { testDb } from "@/core/testdb";
 import { setAdapters } from "@/server/adapters";
 import { setDb } from "@/server/db";
@@ -22,11 +22,12 @@ const readerEmail = await import("../re/[token]/route");
 const ingestStale = await import("./sources/ingest/route");
 const ingestOne = await import("./sources/[id]/ingest/route");
 
-process.env.SESSION_SECRET = "s";
+process.env.BUDGIE_PROXY_SECRET = "p";
 process.env.LINK_SIGNING_SECRET = "l";
-process.env.API_TOKEN = "tok";
 const JSON_HEADERS = { "content-type": "application/json" };
-const owner = { ...JSON_HEADERS, cookie: `nl_session=${makeSession("s")}` };
+const SIGNED_IN = { "x-budgie-proxy-secret": "p", "x-authentik-username": "andrew", "x-authentik-groups": "budgie-admin" };
+const owner = { ...JSON_HEADERS, ...SIGNED_IN };
+const readerUser = { ...JSON_HEADERS, ...SIGNED_IN, "x-authentik-groups": "budgie-user" };
 const req = (url: string, headers: Record<string, string>, body?: unknown) =>
   new Request(`http://x${url}`, { method: "POST", headers, body: body === undefined ? undefined : JSON.stringify(body) });
 
@@ -43,19 +44,19 @@ afterAll(() => t.drop());
 
 test("feedback: owner, JSON, known impression", async () => {
   expect((await feedback.POST(req("/api/feedback", JSON_HEADERS, { impression_id: imp, value: "up" }))).status).toBe(401);
-  expect((await feedback.POST(req("/api/feedback", { cookie: owner.cookie }, { impression_id: imp, value: "up" }))).status).toBe(415);
+  expect((await feedback.POST(req("/api/feedback", readerUser, { impression_id: imp, value: "up" }))).status).toBe(401);
+  expect((await feedback.POST(req("/api/feedback", SIGNED_IN, { impression_id: imp, value: "up" }))).status).toBe(415);
   expect((await feedback.POST(req("/api/feedback", owner, { impression_id: imp, value: "sideways" }))).status).toBe(422);
   expect((await feedback.POST(req("/api/feedback", owner, { impression_id: 999, value: "up" }))).status).toBe(404);
   const ok = await feedback.POST(req("/api/feedback", owner, { impression_id: imp, value: "up" }));
   expect(await ok.json()).toEqual({ value: "up" });
 });
 
-test("share sheet: bearer token, 201 or 422 with a message", async () => {
-  const bearer = { ...JSON_HEADERS, authorization: "Bearer tok" };
-  const made = await sources.POST(req("/api/sources", bearer, { url: "https://netflixtechblog.com" }));
+test("share sheet: an Authentik app password signs in like the browser; 201 or 422 with a message", async () => {
+  const made = await sources.POST(req("/api/sources", owner, { url: "https://netflixtechblog.com" }));
   expect(made.status).toBe(201);
   expect(await made.json()).toMatchObject({ title: "Netflix", message: "Subscribed to Netflix" });
-  const none = await sources.POST(req("/api/sources", bearer, { url: "https://nofeed.dev" }));
+  const none = await sources.POST(req("/api/sources", owner, { url: "https://nofeed.dev" }));
   expect(none.status).toBe(422);
   expect(await none.json()).toEqual({ message: "No feed found" });
   const p = await preview.POST(req("/api/sources/preview", owner, { url: "https://nofeed.dev" }));
@@ -92,7 +93,7 @@ test("reader links log a click like /c and /e, then open /read/<itemId>", async 
   expect(anon.status).toBe(302);
   expect(anon.headers.get("location")).toBe("/read/1");
   expect(await clicks()).toBe(before);
-  const mine = await reader.GET(new Request("http://x", { headers: { ...ua, cookie: owner.cookie } }), params(signReaderLink(imp, "l")));
+  const mine = await reader.GET(new Request("http://x", { headers: { ...ua, ...SIGNED_IN } }), params(signReaderLink(imp, "l")));
   expect(mine.headers.get("location")).toBe("/read/1");
   expect(await clicks()).toBe(before + 1);
   const mail = await readerEmail.GET(new Request("http://x", { headers: ua }), params(signReaderEmailLink(imp, "l")));
@@ -110,7 +111,7 @@ test("re-ingest: owner and JSON only; all stale sources, or one source", async (
     (51, 'rss', 'y', 'k51', 'Broken', 'y.dev', now(), now(), 'Error: boom'),
     (52, 'rss', 'z', 'k52', 'Fine', 'z.dev', now(), now(), NULL)`;
   expect((await ingestStale.POST(req("/api/sources/ingest", JSON_HEADERS, {}))).status).toBe(401);
-  expect((await ingestStale.POST(req("/api/sources/ingest", { cookie: owner.cookie }, {}))).status).toBe(415);
+  expect((await ingestStale.POST(req("/api/sources/ingest", SIGNED_IN, {}))).status).toBe(415);
   const all = await ingestStale.POST(req("/api/sources/ingest", owner, {}));
   expect(await all.json()).toEqual({ results: [{ id: 50, title: "Never", result: 0 }, { id: 51, title: "Broken", result: 0 }] });
   const [{ n }] = await t.db`SELECT count(*)::int AS n FROM sources WHERE last_error IS NOT NULL OR last_fetched_at IS NULL`;

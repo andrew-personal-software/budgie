@@ -1,9 +1,4 @@
-import { createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
-
-export const SESSION_COOKIE = "nl_session";
-export const SESSION_MAX_AGE = 180 * 24 * 3600;
-const SCRYPT = { N: 2 ** 14, r: 8, p: 1 };
-const SESSION_VALUE = "owner";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 
 const b64 = (b: Buffer) => b.toString("base64url");
 const same = (a: string | Buffer, b: string | Buffer) => {
@@ -11,21 +6,6 @@ const same = (a: string | Buffer, b: string | Buffer) => {
   const y = Buffer.from(b);
   return x.length === y.length && timingSafeEqual(x, y);
 };
-
-export function hashPassword(pw: string): string {
-  const salt = randomBytes(16);
-  return ["scrypt", salt.toString("hex"), scryptSync(pw, salt, 32, SCRYPT).toString("hex")].join("$");
-}
-
-export function verifyPassword(pw: string, stored: string): boolean {
-  const [scheme, salt, hash, ...rest] = stored.split("$");
-  if (scheme !== "scrypt" || !salt || !hash || rest.length) return false;
-  try {
-    return same(scryptSync(pw, Buffer.from(salt, "hex"), 32, SCRYPT), Buffer.from(hash, "hex"));
-  } catch {
-    return false;
-  }
-}
 
 // itsdangerous Signer (HMAC-SHA1, django-concat key derivation), so links signed by the Python app still work.
 function signature(value: string, secret: string, salt: string): string {
@@ -63,50 +43,33 @@ export const unsignReaderLink = (token: string, secret: string) => unsignLink(to
 export const signReaderEmailLink = (id: number, secret: string) => signLink(id, secret, "nl-email-reader");
 export const unsignReaderEmailLink = (token: string, secret: string) => unsignLink(token, secret, "nl-email-reader");
 
-// itsdangerous TimestampSigner, so session cookies from the Python app stay valid.
-export function makeSession(secret: string, now = new Date()): string {
-  const ts = Math.floor(now.getTime() / 1000);
-  const bytes = Buffer.from(ts.toString(16).padStart(8, "0"), "hex");
-  return sign(`${SESSION_VALUE}.${b64(bytes)}`, secret, "nl-session");
+export const OWNER_GROUP = "budgie-admin";
+export const READER_GROUP = "budgie-user";
+const USERNAME = /^[a-z0-9._@-]+$/i;
+
+export type Viewer = { username: string; owner: boolean };
+
+export class AuthError extends Error {
+  constructor(public status: 401 | 403, message: string) {
+    super(message);
+  }
 }
 
-export function checkSession(token: string | undefined | null, secret: string, now = new Date()): boolean {
-  if (!token || !secret) return false;
-  const v = unsign(token, secret, "nl-session");
-  if (v === null) return false;
-  const [value, ts] = v.split(".");
-  const issued = parseInt(Buffer.from(ts ?? "", "base64url").toString("hex") || "0", 16);
-  const age = now.getTime() / 1000 - issued;
-  return value === SESSION_VALUE && age >= -60 && age <= SESSION_MAX_AGE;
-}
-
-export function isOwner(
-  cookie: string | undefined | null,
-  authorization: string | null,
-  env: { SESSION_SECRET?: string; API_TOKEN?: string },
-): boolean {
-  if (checkSession(cookie, env.SESSION_SECRET ?? "")) return true;
-  if (!authorization || !env.API_TOKEN) return false;
-  const [scheme, token] = authorization.trim().split(/\s+/, 2);
-  return scheme.toLowerCase() === "bearer" && same(token ?? "", env.API_TOKEN);
-}
-
-/** Guards the password form: at most 10 failures an hour, across all clients. */
-export class LoginLimiter {
-  private failures: number[] = [];
-  constructor(
-    private max = 10,
-    private windowMs = 3600e3,
-  ) {}
-  private prune(now: Date) {
-    this.failures = this.failures.filter((t) => now.getTime() - t < this.windowMs);
+/**
+ * Who sent the request. Caddy's forward auth adds X-Budgie-Proxy-Secret and the X-Authentik-* headers, and
+ * strips them from the client. Without the secret, nobody is signed in. Dev without BUDGIE_PROXY_SECRET is the owner.
+ * Returns null when nobody is signed in; throws 403 for a signed-in user outside the budgie groups.
+ */
+export function viewerFrom(h: Headers, secret: string | undefined, production: boolean): Viewer | null {
+  if (!secret) {
+    if (production) throw new AuthError(401, "server misconfigured: set BUDGIE_PROXY_SECRET");
+    return { username: "dev", owner: true };
   }
-  allowed(now = new Date()): boolean {
-    this.prune(now);
-    return this.failures.length < this.max;
-  }
-  recordFailure(now = new Date()): void {
-    this.prune(now);
-    this.failures.push(now.getTime());
-  }
+  if (!same(h.get("x-budgie-proxy-secret") ?? "", secret)) return null;
+  const username = h.get("x-authentik-username");
+  if (!username) return null;
+  if (!USERNAME.test(username)) throw new AuthError(403, "invalid username");
+  const groups = (h.get("x-authentik-groups") ?? "").split("|");
+  if (!groups.includes(OWNER_GROUP) && !groups.includes(READER_GROUP)) throw new AuthError(403, "no access to budgie");
+  return { username, owner: groups.includes(OWNER_GROUP) };
 }

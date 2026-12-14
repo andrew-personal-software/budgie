@@ -117,6 +117,8 @@ Rollback: stop the podman app, set `RUNTIME` back in hawk, start the old units. 
 
 ### Auth
 
+Superseded by BUDGIE-21: Authentik signs you in (README, Sign-in). Link signing below is unchanged.
+
 Keep budgie's own login, ported:
 
 - Password: scrypt with the same format (`scrypt$<salt hex>$<hash hex>`, N=2^14, r=8, p=1, 32 bytes), so `APP_PASSWORD_HASH` stays the same. Node's `crypto.scrypt` handles it.
