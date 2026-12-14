@@ -1,19 +1,11 @@
-import { signEmailLink, signLink } from "./auth";
+import { signEmailLink, signLink, signReaderEmailLink, signReaderLink } from "./auth";
 import { ET, issueDateFor, lastLiveDate } from "./clock";
 import type { Db } from "./db";
 import { latestThumbs } from "./feedback";
+import { lengthLabel, type Media } from "./length";
+import { readableSql, readerPath } from "./reader";
 
-const WORDS_PER_MINUTE = 230;
-export type Media = { video_id?: string; duration_seconds?: number | null; thumbnail_url?: string | null } | null;
-
-/** Reading time for an article, running time for a video: "3 min", "15 min video". */
-export function lengthLabel(item: { kind: string; word_count: number; media: Media }): string {
-  if (item.kind === "video") {
-    const s = item.media?.duration_seconds;
-    return s ? `${Math.max(1, Math.ceil(s / 60))} min video` : "video";
-  }
-  return `${Math.max(1, Math.ceil(item.word_count / WORDS_PER_MINUTE))} min`;
-}
+export { lengthLabel, type Media } from "./length";
 
 export type Issue = { id: number; issue_date: string; status: string; error: string | null };
 export type Post = {
@@ -27,6 +19,9 @@ export type Post = {
   thumbnailUrl: string | null;
   thumb: "up" | "down" | null;
   isTeaser: boolean;
+  /** "Read on budgie" (`/r/…`, `/re/…` in the email); null when budgie can't show the post. */
+  readerHref: string | null;
+  readerEmailHref: string | null;
 };
 
 /** The latest ok issue that has gone live (07:00 ET on its date). */
@@ -44,7 +39,7 @@ export async function issueOn(db: Db, day: string): Promise<Issue | null> {
 /** The issue's posts in slot order, as the page and the email show them. Hrefs are relative. */
 export async function issuePosts(db: Db, issueId: number, secret: string): Promise<Post[]> {
   const rows = await db`
-    SELECT m.id AS impression_id, i.id AS item_id, i.title, i.author, i.kind, i.word_count, i.media, i.is_teaser, i.site_domain,
+    SELECT m.id AS impression_id, i.id AS item_id, i.title, i.author, i.kind, i.word_count, i.media, i.is_teaser, i.site_domain, ${readableSql(db)} AS readable,
       coalesce(fs.title, s1.title, i.site_domain) AS source
     FROM impressions m JOIN items i ON i.id = m.item_id
     LEFT JOIN sources fs ON fs.id = (m.features->>'source_id')::int
@@ -63,15 +58,17 @@ export async function issuePosts(db: Db, issueId: number, secret: string): Promi
     thumbnailUrl: r.media?.thumbnail_url ?? null,
     thumb: thumbs.get(r.item_id) ?? null,
     isTeaser: r.is_teaser,
+    readerHref: r.readable ? `/r/${signReaderLink(r.impression_id, secret)}` : null,
+    readerEmailHref: r.readable ? `/re/${signReaderEmailLink(r.impression_id, secret)}` : null,
   }));
 }
 
-export type Read = { url: string; title: string; source: string; author: string | null; length: string; readAt: Date };
+export type Read = { url: string; title: string; source: string; author: string | null; length: string; readAt: Date; readerHref: string | null };
 
 /** The owner's clicked posts grouped by ET day, newest first. A post read twice in a day is listed once, at its latest click. */
 export async function readHistory(db: Db): Promise<{ day: string; reads: Read[] }[]> {
   const rows = await db`
-    SELECT e.created_at, i.id, i.url, i.title, i.author, i.kind, i.word_count, i.media, i.site_domain, s.title AS source
+    SELECT e.created_at, i.id, i.url, i.title, i.author, i.kind, i.word_count, i.media, i.site_domain, s.title AS source, ${readableSql(db)} AS readable
     FROM events e JOIN items i ON i.id = e.item_id
     LEFT JOIN impressions m ON m.id = e.impression_id
     LEFT JOIN sources s ON s.id = (m.features->>'source_id')::int
@@ -86,6 +83,7 @@ export async function readHistory(db: Db): Promise<{ day: string; reads: Read[] 
     days.get(day)!.push({
       url: r.url, title: r.title, source: r.source ?? r.site_domain, author: r.author,
       length: lengthLabel(r as { kind: string; word_count: number; media: Media }), readAt: r.created_at,
+      readerHref: r.readable ? readerPath(r.id) : null,
     });
   }
   return [...days].map(([day, reads]) => ({ day, reads }));

@@ -32,10 +32,12 @@ export function composeDailyEmail(issue: Issue | null, posts: Post[], baseUrl: s
   }
   const subject = posts.length === 1 ? "Today's 1 post is ready" : `Today's ${posts.length} posts are ready`;
   const host = URL.canParse(root) ? new URL(root).host : root;
-  const text = `Read at ${host}: ${link}\n\n` + posts.map((p) => `${p.title}\n${meta(p)}\n${root}${p.emailHref}`).join("\n\n");
+  const text = `Read at ${host}: ${link}\n\n` + posts.map((p) =>
+    `${p.title}\n${meta(p)}\n${root}${p.emailHref}` + (p.readerEmailHref ? `\nRead on budgie: ${root}${p.readerEmailHref}` : "")).join("\n\n");
   const html = `<p>Read at <a href="${escape(link)}">${escape(host)}</a></p>` + posts.map((p) =>
     `<p>${thumbnail(root + p.emailHref, p.thumbnailUrl)}<a href="${escape(root + p.emailHref)}">${escape(p.title)}</a><br>` +
-    `<span style="color:#5B6B7A">${escape(meta(p))}</span></p>`).join("");
+    `<span style="color:#5B6B7A">${escape(meta(p))}</span>` +
+    (p.readerEmailHref ? ` · <a href="${escape(root + p.readerEmailHref)}">Read on budgie</a>` : "") + `</p>`).join("");
   return [subject, text, html];
 }
 

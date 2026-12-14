@@ -2,6 +2,7 @@ import { AddSource } from "@/components/AddSource";
 import { Empty, listItem, Page } from "@/components/ui";
 import { Unsubscribe } from "@/components/Unsubscribe";
 import { activeSources } from "@/core/posts";
+import { readerCoverage } from "@/core/reader";
 import { db } from "@/server/db";
 import { currentOwner } from "@/server/owner";
 
@@ -10,7 +11,7 @@ const checked = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "shor
 
 export default async function Sources() {
   const owner = await currentOwner();
-  const sources = await activeSources(db());
+  const [sources, coverage] = await Promise.all([activeSources(db()), readerCoverage(db())]);
   return (
     <Page title="Sources">
       {owner && <AddSource />}
@@ -22,6 +23,11 @@ export default async function Sources() {
               <small className="col-start-1 text-muted">
                 {s.site_domain}, {s.adapter === "rss" ? "feed" : s.adapter},{" "}
                 {s.last_fetched_at ? `checked ${checked.format(s.last_fetched_at)} UTC` : "not checked yet"}
+                {coverage.has(s.id) && (
+                  <span className={coverage.get(s.id)!.readable === 0 ? "text-brick" : undefined}>
+                    , reader {coverage.get(s.id)!.readable}/{coverage.get(s.id)!.checked}
+                  </span>
+                )}
               </small>
               {owner && s.last_error && <small className="col-start-1 wrap-anywhere text-brick">{s.last_error}</small>}
               {owner && <Unsubscribe id={s.id} />}

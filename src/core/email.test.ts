@@ -7,7 +7,7 @@ const BASE = "https://budgie.example.com";
 const issue: Issue = { id: 1, issue_date: "2026-10-27", status: "ok", error: null };
 const post = (i: number, o: Partial<Post> = {}): Post => ({
   impressionId: i, href: `/c/tok${i}`, emailHref: `/e/tok${i}`, title: `Post ${i}`, source: "Blog", author: null,
-  length: "3 min", thumbnailUrl: null, thumb: null, isTeaser: false, ...o,
+  length: "3 min", thumbnailUrl: null, thumb: null, isTeaser: false, readerHref: null, readerEmailHref: null, ...o,
 });
 
 test("subjects and the Read at line, like the Python email", () => {
@@ -47,4 +47,12 @@ test("the email job sends only 07:00-08:00 ET, building a missing issue first", 
   expect(sent).toEqual(["No new posts today"]);
   const [row] = await t.db`SELECT status FROM issues WHERE issue_date = '2026-10-27'`;
   expect(row.status).toBe("ok");
+});
+
+test("Read on budgie: only for readable posts, through the /re link", () => {
+  const [, text, html] = composeDailyEmail(issue, [post(1, { readerHref: "/r/rt1", readerEmailHref: "/re/rt1" }), post(2)], BASE);
+  expect(html.match(/>Read on budgie<\/a>/g)).toHaveLength(1);
+  expect(html).toContain(`<a href="${BASE}/re/rt1">Read on budgie</a>`);
+  expect(text).toContain(`Post 1\nBlog, 3 min\n${BASE}/e/tok1\nRead on budgie: ${BASE}/re/rt1\n\nPost 2`);
+  expect(text.match(/Read on budgie/g)).toHaveLength(1);
 });

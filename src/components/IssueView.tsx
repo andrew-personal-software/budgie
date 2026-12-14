@@ -31,6 +31,12 @@ export function IssueView({ issue, posts, owner }: { issue: Issue | null; posts:
               )}
               <p className="col-start-1 m-0 text-[.88rem] text-muted">
                 {[p.source, p.author, p.length, p.isTeaser ? "subscribers only" : null].filter(Boolean).join(", ")}
+                {p.readerHref && (
+                  <>
+                    {" · "}
+                    <a href={p.readerHref} className="text-pine underline-offset-[3px] hover:underline">Read on budgie</a>
+                  </>
+                )}
               </p>
               <Thumbs impressionId={p.impressionId} initial={p.thumb} disabled={!owner} />
             </li>

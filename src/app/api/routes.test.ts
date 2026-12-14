@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "vitest";
-import { makeSession, signEmailLink } from "@/core/auth";
+import { makeSession, signEmailLink, signLink, signReaderEmailLink, signReaderLink } from "@/core/auth";
 import { testDb } from "@/core/testdb";
 import { setAdapters } from "@/server/adapters";
 import { setDb } from "@/server/db";
@@ -17,6 +17,8 @@ const feedback = await import("./feedback/route");
 const sources = await import("./sources/route");
 const preview = await import("./sources/preview/route");
 const email = await import("../e/[token]/route");
+const reader = await import("../r/[token]/route");
+const readerEmail = await import("../re/[token]/route");
 
 process.env.SESSION_SECRET = "s";
 process.env.LINK_SIGNING_SECRET = "l";
@@ -77,4 +79,24 @@ test("ids beyond int32 are unknown, not errors", async () => {
   const del = await import("./sources/[id]/route");
   const r = await del.DELETE(new Request("http://x", { method: "DELETE", headers: owner, body: "{}" }), { params: Promise.resolve({ id: "99999999999" }) });
   expect(r.status).toBe(404);
+});
+
+test("reader links log a click like /c and /e, then open /read/<itemId>", async () => {
+  const clicks = async () => (await t.db`SELECT count(*)::int AS n FROM events WHERE type = 'click'`)[0].n;
+  const ua = { "user-agent": "Mozilla/5.0 (iPhone)" };
+  const params = (token: string) => ({ params: Promise.resolve({ token }) });
+  const before = await clicks();
+  const anon = await reader.GET(new Request("http://x", { headers: ua }), params(signReaderLink(imp, "l")));
+  expect(anon.status).toBe(302);
+  expect(anon.headers.get("location")).toBe("/read/1");
+  expect(await clicks()).toBe(before);
+  const mine = await reader.GET(new Request("http://x", { headers: { ...ua, cookie: owner.cookie } }), params(signReaderLink(imp, "l")));
+  expect(mine.headers.get("location")).toBe("/read/1");
+  expect(await clicks()).toBe(before + 1);
+  const mail = await readerEmail.GET(new Request("http://x", { headers: ua }), params(signReaderEmailLink(imp, "l")));
+  expect(mail.headers.get("location")).toBe("/read/1");
+  expect(await clicks()).toBe(before + 2);
+  expect((await reader.GET(new Request("http://x"), params("1.nope"))).status).toBe(404);
+  expect((await reader.GET(new Request("http://x"), params(signLink(imp, "l")))).status).toBe(404);
+  expect((await readerEmail.GET(new Request("http://x"), params(signEmailLink(imp, "l")))).status).toBe(404);
 });

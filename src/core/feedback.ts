@@ -35,7 +35,7 @@ export function isScanner(ua: string | null | undefined): boolean {
   return !s || SCANNER_UA_MARKERS.some((m) => s.includes(m));
 }
 
-/** The clicked item's URL. Logs the click only for the owner, a real browser, and not within 30 s of go-live. */
+/** The clicked item's URL and id. Logs the click only for the owner, a real browser, and not within 30 s of go-live. */
 export async function recordClick(db: Db, impressionId: number, ua: string | null, now: Date, owner: boolean) {
   const [row] = await db<(Impression & { url: string; issue_date: string })[]>`
     SELECT m.id, m.item_id, m.issue_id, i.url, s.issue_date::text AS issue_date
@@ -46,7 +46,7 @@ export async function recordClick(db: Db, impressionId: number, ua: string | nul
     await db`INSERT INTO events (type, impression_id, item_id, issue_id, created_at, user_agent)
       VALUES ('click', ${row.id}, ${row.item_id}, ${row.issue_id}, ${now}, ${ua})`;
   }
-  return { url: row.url };
+  return { url: row.url, itemId: row.item_id };
 }
 
 export async function recordPageView(db: Db, issueId: number, ua: string | null, now: Date): Promise<void> {

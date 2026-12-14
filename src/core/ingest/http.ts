@@ -5,8 +5,17 @@ const BROWSER_UA =
 const BROWSER_ACCEPT = "text/html,application/xhtml+xml,application/xml;q=0.9,application/rss+xml,application/atom+xml,*/*;q=0.8";
 
 /** Any failed fetch: network error, timeout, a status from raiseForStatus, or robots.txt. */
-export class FetchError extends Error {}
+export class FetchError extends Error {
+  /** The HTTP status when the server answered; undefined for network errors and timeouts. */
+  constructor(message: string, readonly status?: number) {
+    super(message);
+  }
+}
 export class RobotsDisallowed extends FetchError {}
+
+/** A failure that a later retry won't fix: robots.txt says no, or a 4xx other than 408/429. */
+export const isPermanent = (e: FetchError) =>
+  e instanceof RobotsDisallowed || (e.status !== undefined && e.status >= 400 && e.status < 500 && e.status !== 408 && e.status !== 429);
 
 export type Resp = { status: number; url: string; headers: Headers; bytes: Uint8Array; text: string };
 
@@ -27,7 +36,7 @@ export function decode(bytes: Uint8Array, contentType: string | null): string {
 }
 
 export function raiseForStatus(r: Resp): Resp {
-  if (r.status >= 400) throw new FetchError(`HTTP ${r.status} for ${r.url}`);
+  if (r.status >= 400) throw new FetchError(`HTTP ${r.status} for ${r.url}`, r.status);
   return r;
 }
 

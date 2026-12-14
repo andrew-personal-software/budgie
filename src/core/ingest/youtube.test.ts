@@ -72,7 +72,7 @@ test("fetch builds video items, with the key only in a header", async () => {
   const result = await new YoutubeAdapter(KEY).fetch(CONFIG, {}, api.client);
   expect(result.items).toEqual([{
     url: "https://www.youtube.com/watch?v=vid1", title: "Video vid1", author: null, publishedAt: new Date("2026-10-26T12:00:00Z"),
-    text: "About vid1. About vid1. About vid1. About vid1. About vid1.", kind: "video",
+    text: "About vid1. About vid1. About vid1. About vid1. About vid1.", html: null, kind: "video",
     media: { video_id: "vid1", duration_seconds: 903, thumbnail_url: "https://i.ytimg.com/vi/vid1/mqdefault.jpg" },
   }]);
   expect(result.state).toEqual({ seen: ["vid1"] });

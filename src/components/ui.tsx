@@ -1,7 +1,7 @@
 export function Page({ title, lede, children }: { title: string; lede?: string; children?: React.ReactNode }) {
   return (
     <>
-      <h1 className="mb-[.3rem] text-[2.4rem] leading-[1.1] font-semibold tracking-[-.01em]">{title}</h1>
+      <h1 className="mb-[.3rem] text-[2.4rem] leading-[1.1] font-semibold tracking-[-.01em] wrap-break-word">{title}</h1>
       {lede ? <p className="mb-8 text-muted">{lede}</p> : <div className="mb-8" />}
       {children}
     </>
