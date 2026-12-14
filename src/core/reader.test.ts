@@ -97,3 +97,10 @@ test("readerCoverage: newest 20 checked articles per source; unchecked, videos a
   await t.db`INSERT INTO item_sources (item_id, source_id, seen_at, raw_url) SELECT id, CASE WHEN id = 300 THEN 2 ELSE 1 END, now(), 'r' FROM items`;
   expect(await readerCoverage(t.db)).toEqual(new Map([[1, { readable: 16, checked: 20 }]]));
 });
+
+test("srcset URLs with commas (Substack, Cloudinary) stay whole", () => {
+  const a = "https://substackcdn.com/image/fetch/w_424,c_limit,f_webp,q_auto:good/https%3A%2F%2Fx.png";
+  const b = "https://substackcdn.com/image/fetch/w_848,c_limit,f_webp,q_auto:good/https%3A%2F%2Fx.png";
+  const out = sanitizeArticle(`<img src="${a}" srcset="${a} 424w, ${b} 848w,/rel.png 1200w">`, BASE);
+  expect(out).toContain(`srcset="${a} 424w, ${b} 848w, https://blog.example.com/rel.png 1200w"`);
+});

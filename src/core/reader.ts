@@ -20,11 +20,36 @@ function absolute(url: string | undefined, base: string): string | null {
   }
 }
 
-/** "a.jpg 1x, b.jpg 2x" with each URL made absolute; candidates that can't be resolved are dropped. */
+/**
+ * "a.jpg 1x, b.jpg 2x" → [["a.jpg", "1x"], ["b.jpg", "2x"]], the way browsers read it: a URL runs to the next whitespace, so
+ * commas inside one (Substack's "w_424,c_limit") stay in it; only a comma after the URL or its descriptors ends a candidate.
+ */
+function parseSrcset(srcset: string): [string, string][] {
+  const out: [string, string][] = [];
+  let i = 0;
+  while (i < srcset.length) {
+    while (i < srcset.length && /[\s,]/.test(srcset[i])) i++;
+    const start = i;
+    while (i < srcset.length && !/\s/.test(srcset[i])) i++;
+    let url = srcset.slice(start, i);
+    let descriptor = "";
+    if (url.endsWith(",")) {
+      url = url.replace(/,+$/, "");
+    } else {
+      const d = i;
+      while (i < srcset.length && srcset[i] !== ",") i++;
+      descriptor = srcset.slice(d, i).trim();
+    }
+    if (url) out.push([url, descriptor]);
+  }
+  return out;
+}
+
+/** A srcset with each URL made absolute; candidates that can't be resolved are dropped. */
 function absoluteSrcset(srcset: string | undefined, base: string): string | null {
-  const out = (srcset ?? "").split(",").map((c) => c.trim().split(/\s+/)).flatMap(([url, ...rest]) => {
+  const out = parseSrcset(srcset ?? "").flatMap(([url, descriptor]) => {
     const abs = absolute(url, base);
-    return abs && !abs.startsWith("mailto:") ? [[abs, ...rest].join(" ")] : [];
+    return abs && !abs.startsWith("mailto:") ? [descriptor ? `${abs} ${descriptor}` : abs] : [];
   });
   return out.length ? out.join(", ") : null;
 }
