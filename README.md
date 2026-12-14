@@ -13,6 +13,10 @@ A hawk podman app (like dodo) on the mini PC, served to the tailnet only at `htt
   - `ingest` at 06:00 and 18:00: subscribes to new `sources.yaml` entries, then fetches every active source.
   - `build` at 06:30: builds today's issue.
   - `email` at 07:00: builds the issue first if it is missing, then sends. It sends nothing outside 07:00–08:00 (for example after a late boot).
+- **Alerts:** a job that exits non-zero fails its unit, and hawk posts to Discord (`OnFailure=hawk-notify@`). That happens when:
+  - `ingest` crashes (DB down, a bug) or **every** active source failed in the run. One or a few failing sources do not alert: they show red on `/sources` (`last_error`) and in the log as `FAILED <title>: <error>`. `sources.yaml` entries no adapter reads are logged as `FAILED <url>` and do not alert either.
+  - `build` fails to build the issue.
+  - `email` fails to send (Resend error, missing env). Outside 07:00–08:00 it exits 0 without sending.
 - **Jobs code:** `node dist/jobs.js <command>` (`src/cli/jobs.ts`), the same CLI you run by hand.
 - **Migrate:** each deploy runs `node dist/migrate.js`. On the first deploy it also copies `/data/newsletter.sqlite` (the old DB) into Postgres.
 - **Backups:** hawk dumps the schema at 03:15 and before each migrate, in `/var/backups/budgie`.
