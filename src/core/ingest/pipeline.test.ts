@@ -10,7 +10,7 @@ import { preview, seedFromYaml, subscribe } from "./sources";
 
 const NOW = new Date("2026-10-27T10:30:00Z");
 const client = new PoliteClient({ fetch: (async () => new Response("", { status: 404 })) as typeof fetch });
-const raw = (url: string, o: Partial<RawItem> = {}): RawItem => ({ url, title: "A Post", author: null, publishedAt: null, text: "word ".repeat(300), ...o });
+const raw = (url: string, o: Partial<RawItem> = {}): RawItem => ({ url, title: "A Post", author: null, publishedAt: null, text: "word ".repeat(300), html: null, ...o });
 
 /** discover() knows the URLs in `known`; fetch() returns items[config.url], or throws the error stored there. */
 class FakeAdapter implements Adapter {
@@ -104,4 +104,28 @@ test("store strips NUL characters", async () => {
   const { id } = await storeRawItem(t.db, 1, raw("https://a.dev/nul", { title: "T\u0000", text: "a\u0000 b", author: "J\u0000" }), NOW);
   const [item] = await t.db`SELECT title, text, author FROM items WHERE id = ${id}`;
   expect(item).toEqual({ title: "T", text: "a b", author: "J" });
+});
+
+test("store: content_html is sanitized, write-once, fills NULLs", async () => {
+  const long = (w: string) => `<p onclick="x()">${`${w} `.repeat(150)}</p><img src="/a.png">`;
+  const row = async (id: number) => (await t.db`SELECT content_html, html_checked_at FROM items WHERE id = ${id}`)[0];
+
+  const a = await storeRawItem(t.db, 1, raw("https://a.dev/html", { title: "H", html: long("alpha") }), NOW);
+  const first = await row(a.id);
+  expect(first.content_html).toContain("alpha");
+  expect(first.content_html).not.toContain("onclick");
+  expect(first.content_html).toContain('src="https://a.dev/a.png"');
+  expect(first.html_checked_at).toEqual(NOW);
+  await storeRawItem(t.db, 2, raw("https://a.dev/html", { title: "H", html: long("beta") }), new Date(NOW.getTime() + 1000));
+  expect(await row(a.id)).toEqual(first);
+
+  const b = await storeRawItem(t.db, 1, raw("https://a.dev/short", { title: "S", html: "<p>short</p>" }), NOW);
+  expect(await row(b.id)).toEqual({ content_html: null, html_checked_at: NOW });
+  const later = new Date(NOW.getTime() + 5000);
+  await storeRawItem(t.db, 2, raw("https://a.dev/short", { title: "S", html: long("gamma") }), later);
+  expect(await row(b.id)).toMatchObject({ html_checked_at: later });
+  expect((await row(b.id)).content_html).toContain("gamma");
+
+  const v = await storeRawItem(t.db, 1, raw("https://youtube.com/watch?v=y", { title: "V", kind: "video", html: long("delta") }), NOW);
+  expect((await row(v.id)).content_html).toBeNull();
 });

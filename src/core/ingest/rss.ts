@@ -191,6 +191,7 @@ export class RssAdapter implements Adapter {
       author: e.author,
       publishedAt: e.date,
       text,
+      html: e.html || null,
       isTeaser: isPaidPreview(e.html, link) || looksLikeTeaser(e.html, text),
     };
     if (wordCount(text) >= FULL_TEXT_MIN_WORDS) return item;
@@ -206,6 +207,7 @@ export class RssAdapter implements Adapter {
       ...item,
       url: finalUrl,
       text: ex.text || text,
+      html: ex.html ?? item.html,
       author: item.author || ex.author,
       publishedAt: item.publishedAt ?? ex.publishedAt,
       canonicalLink: ex.canonicalLink,
