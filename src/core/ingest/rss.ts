@@ -195,19 +195,20 @@ export class RssAdapter implements Adapter {
       isTeaser: isPaidPreview(e.html, link) || looksLikeTeaser(e.html, text),
     };
     if (wordCount(text) >= FULL_TEXT_MIN_WORDS) return item;
+    // A summary is never the reader copy: it would read as the whole post. Only the page's article can be.
     let finalUrl: string;
     let ex;
     try {
       [finalUrl, ex] = await fetchAndExtract(link, client);
     } catch (err) {
-      if (err instanceof FetchError) return item;
+      if (err instanceof FetchError) return { ...item, html: null };
       throw err;
     }
     return {
       ...item,
       url: finalUrl,
       text: ex.text || text,
-      html: ex.html ?? item.html,
+      html: ex.html,
       author: item.author || ex.author,
       publishedAt: item.publishedAt ?? ex.publishedAt,
       canonicalLink: ex.canonicalLink,

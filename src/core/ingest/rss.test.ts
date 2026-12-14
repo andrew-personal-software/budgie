@@ -85,15 +85,18 @@ test("fetch: Substack paid previews are teasers", async () => {
   expect(Object.fromEntries(result.items.map((i) => [i.title, i.isTeaser]))).toEqual({ "Entry 1": true, "Entry 2": false });
 });
 
-test("fetch: html from the feed, the extracted page, or the feed when the page fails", async () => {
+test("fetch: html from a full-text feed or the extracted page; a summary is never the reader copy", async () => {
   const url = "https://gen.example.com/feed";
   const [long, short] = entries(2);
   long.body = `<![CDATA[<p>${"word ".repeat(250)}</p>]]>`;
-  short.body = "<![CDATA[<p>just a summary</p>]]>";
-  const web = new FakeWeb({ [url]: rss([long, short]) });
+  short.body = `<![CDATA[<p>${"summary ".repeat(150)}</p>]]>`; // past the reader minimum, under the full-text one
+  const [, , junk] = entries(3);
+  junk.body = short.body;
+  const web = new FakeWeb({ [url]: rss([long, short, junk]), [junk.link]: "<html><body><nav>Home</nav></body></html>" });
   const got = Object.fromEntries((await new RssAdapter().fetch({ feed_url: url }, {}, web.client())).items.map((i) => [i.title, i.html]));
   expect(got["Entry 1"]).toBe(`<p>${"word ".repeat(250)}</p>`);
-  expect(got["Entry 2"]).toBe("<p>just a summary</p>"); // the page 404s
+  expect(got["Entry 2"]).toBeNull(); // the page 404s
+  expect(got["Entry 3"]).toBeNull(); // the page has no article
 
   const feed = "https://summary.example.com/feed";
   const web2 = new FakeWeb({ [feed]: fixture("rss_summary.xml"), "https://summary.example.com/posts/article": fixture("article.html") });
