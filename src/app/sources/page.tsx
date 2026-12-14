@@ -24,7 +24,7 @@ export default async function Sources() {
       {owner && <AddSource />}
       {rows.length ? (
         <SourceList owner={owner} rows={rows.map(({ s, errors }) => ({
-          id: s.id, title: s.title, url: s.input_url, meta: `${s.site_domain}, ${s.adapter === "rss" ? "feed" : s.adapter}`, errors,
+          id: s.id, title: s.title, url: s.input_url, icon: s.icon_url, meta: `${s.site_domain}, ${s.adapter === "rss" ? "feed" : s.adapter}`, errors,
         }))} />
       ) : (
         <Empty>No sources yet.{owner && " Paste a blog URL above to add one."}</Empty>

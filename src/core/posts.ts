@@ -17,6 +17,8 @@ export type Post = {
   author: string | null;
   length: string;
   thumbnailUrl: string | null;
+  /** The square preview: video thumbnail, the article's image, then the source icon; null for a letter tile. */
+  imageUrl: string | null;
   thumb: "up" | "down" | null;
   isTeaser: boolean;
   /** "Read on budgie" (`/r/…`, `/re/…` in the email); null when budgie can't show the post. */
@@ -40,10 +42,10 @@ export async function issueOn(db: Db, day: string): Promise<Issue | null> {
 export async function issuePosts(db: Db, issueId: number, secret: string): Promise<Post[]> {
   const rows = await db`
     SELECT m.id AS impression_id, i.id AS item_id, i.title, i.author, i.kind, i.word_count, i.media, i.is_teaser, i.site_domain, ${readableSql(db)} AS readable,
-      coalesce(fs.title, s1.title, i.site_domain) AS source
+      coalesce(fs.title, s1.title, i.site_domain) AS source, coalesce(fs.icon_url, s1.icon_url) AS icon
     FROM impressions m JOIN items i ON i.id = m.item_id
     LEFT JOIN sources fs ON fs.id = (m.features->>'source_id')::int
-    LEFT JOIN LATERAL (SELECT s.title FROM item_sources x JOIN sources s ON s.id = x.source_id
+    LEFT JOIN LATERAL (SELECT s.title, s.icon_url FROM item_sources x JOIN sources s ON s.id = x.source_id
       WHERE x.item_id = i.id ORDER BY x.seen_at LIMIT 1) s1 ON true
     WHERE m.issue_id = ${issueId} ORDER BY m.slot`;
   const thumbs = await latestThumbs(db, rows.map((r) => r.item_id));
@@ -56,6 +58,7 @@ export async function issuePosts(db: Db, issueId: number, secret: string): Promi
     author: r.author,
     length: lengthLabel(r as { kind: string; word_count: number; media: Media }),
     thumbnailUrl: r.media?.thumbnail_url ?? null,
+    imageUrl: r.media?.thumbnail_url ?? r.media?.image_url ?? r.icon ?? null,
     thumb: thumbs.get(r.item_id) ?? null,
     isTeaser: r.is_teaser,
     readerHref: r.readable ? `/r/${signReaderLink(r.impression_id, secret)}` : null,
@@ -102,11 +105,12 @@ export type SourceRow = {
   /** Moves only when a fetch worked. */
   last_success_at: Date | null;
   last_error: string | null;
+  icon_url: string | null;
   has_posts: boolean;
 };
 
 export async function activeSources(db: Db): Promise<SourceRow[]> {
-  return db<SourceRow[]>`SELECT s.id, s.title, s.input_url, s.site_domain, s.adapter, s.last_fetched_at, s.last_success_at, s.last_error,
+  return db<SourceRow[]>`SELECT s.id, s.title, s.input_url, s.site_domain, s.adapter, s.last_fetched_at, s.last_success_at, s.last_error, s.icon_url,
       EXISTS (SELECT 1 FROM item_sources x WHERE x.source_id = s.id) AS has_posts
     FROM sources s WHERE s.status = 'active' ORDER BY s.title`;
 }
