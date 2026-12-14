@@ -63,3 +63,27 @@ test("backfill marks dead links and robots-blocked pages checked, so they never 
   expect(await backfillHtml(t.db, again.client(), NOW, 1)).toEqual({ filled: 0, empty: 0, failed: 1 });
   expect(again.urls()).toEqual([`${SITE}/down`]);
 });
+
+test("backfill re-checks parse failures saved without a reason", async () => {
+  await t.db`UPDATE items SET html_checked_at = now(), html_reason = NULL WHERE id = 2`; // checked before reasons were saved
+  await t.db`UPDATE items SET html_checked_at = now(), html_reason = 'no article found' WHERE id IN (1, 3)`; // has a reason
+  const web = new FakeWeb({ [`${SITE}/junk`]: junk });
+  expect(await backfillHtml(t.db, web.client(), NOW)).toEqual({ filled: 0, empty: 1, failed: 0 });
+  expect(web.urls()).toEqual([`${SITE}/junk`]);
+  const [row] = await t.db`SELECT html_reason, html_checked_at FROM items WHERE id = 2`;
+  expect(row).toEqual({ html_reason: "no article found", html_checked_at: NOW });
+});
+
+test("backfill covers each source's newest 20 articles, even ones never in an issue", async () => {
+  await t.db`INSERT INTO sources (id, adapter, input_url, config_key, title, site_domain, created_at) VALUES (1, 'rss', 'x', 'x', 'S', 'c.dev', now())`;
+  const base = Date.parse("2026-12-01T00:00:00Z");
+  for (let i = 0; i < 22; i++) {
+    await t.db`INSERT INTO items (id, canonical_url, url, title, site_domain, first_seen_at)
+      VALUES (${100 + i}, ${"c" + i}, ${`https://c.dev/${i}`}, 'T', 'c.dev', ${new Date(base + i * 60_000)})`;
+  }
+  await t.db`INSERT INTO item_sources (item_id, source_id, seen_at, raw_url) SELECT id, 1, now(), url FROM items WHERE id >= 100`;
+  const web = new FakeWeb(Object.fromEntries(Array.from({ length: 22 }, (_, i) => [`https://c.dev/${i}`, good])));
+  await backfillHtml(t.db, web.client(), NOW);
+  const fetched = web.urls().filter((u) => u.startsWith("https://c.dev/")).map((u) => Number(u.split("/").at(-1))).sort((a, b) => a - b);
+  expect(fetched).toEqual(Array.from({ length: 20 }, (_, i) => i + 2)); // the 2 oldest are outside the window
+});
