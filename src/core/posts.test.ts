@@ -48,7 +48,7 @@ test("clicks: owner, real browser, after the grace only", async () => {
   const ua = "Mozilla/5.0 (iPhone)";
   const live = new Date("2026-12-01T12:00:00Z");
   const clicks = async () => (await t.db`SELECT count(*)::int AS n FROM events WHERE type = 'click'`)[0].n;
-  expect(await recordClick(t.db, imp, ua, new Date(live.getTime() + 10e3), true)).toEqual({ url: "https://a.dev/p" });
+  expect(await recordClick(t.db, imp, ua, new Date(live.getTime() + 10e3), true)).toEqual({ url: "https://a.dev/p", itemId: 1 });
   expect(await clicks()).toBe(0);
   await recordClick(t.db, imp, ua, new Date(live.getTime() + 60e3), false);
   await recordClick(t.db, imp, "bot", new Date(live.getTime() + 60e3), true);

@@ -57,6 +57,12 @@ export function unsignLink(token: string, secret: string, salt = "nl-click"): nu
 export const signEmailLink = (id: number, secret: string) => signLink(id, secret, "nl-email-click");
 export const unsignEmailLink = (token: string, secret: string) => unsignLink(token, secret, "nl-email-click");
 
+// Reader links: same ids, their own salts, so a /c token can't open /r and the other way round.
+export const signReaderLink = (id: number, secret: string) => signLink(id, secret, "nl-reader");
+export const unsignReaderLink = (token: string, secret: string) => unsignLink(token, secret, "nl-reader");
+export const signReaderEmailLink = (id: number, secret: string) => signLink(id, secret, "nl-email-reader");
+export const unsignReaderEmailLink = (token: string, secret: string) => unsignLink(token, secret, "nl-email-reader");
+
 // itsdangerous TimestampSigner, so session cookies from the Python app stay valid.
 export function makeSession(secret: string, now = new Date()): string {
   const ts = Math.floor(now.getTime() / 1000);

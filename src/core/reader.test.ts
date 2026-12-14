@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { isReadable, READER_MIN_WORDS, readableSql, readerHtml, readerPath, sanitizeArticle } from "./reader";
+import { isReadable, READER_MIN_WORDS, readableSql, readerHtml, readerItem, readerPath, sanitizeArticle } from "./reader";
 import { testDb } from "./testdb";
 
 const BASE = "https://blog.example.com/posts/a";
@@ -59,4 +59,22 @@ test("migration 2 adds nullable content_html and html_checked_at; readableSql ma
   const rows = await t.db`SELECT i.id, i.kind, i.is_teaser, i.content_html, ${readableSql(t.db)} AS r FROM items i ORDER BY i.id`;
   expect(rows.map((r) => r.r)).toEqual(rows.map((r) => isReadable(r as never)));
   expect(rows.map((r) => r.r)).toEqual([true, false, false]);
+});
+
+test("readerItem: latest impression and thumb, none for an item never in an issue, null for unknown", async () => {
+  await t.db`INSERT INTO sources (id, adapter, input_url, config_key, title, site_domain, created_at) VALUES (1, 'rss', 'x', 'x', 'Blog', 'a.dev', now())`;
+  await t.db`INSERT INTO items (id, canonical_url, url, title, author, site_domain, first_seen_at, published_at, word_count, content_html) VALUES
+    (1, 'a', 'https://a.dev/1', 'One', 'Ada', 'a.dev', now(), '2026-12-01T00:00:00Z', 500, '<p>x</p>'),
+    (2, 'b', 'https://a.dev/2', 'Two', NULL, 'a.dev', now(), NULL, 50, NULL)`;
+  await t.db`INSERT INTO item_sources (item_id, source_id, seen_at, raw_url) VALUES (1, 1, now(), 'x'), (2, 1, now(), 'y')`;
+  await t.db`INSERT INTO issues (id, issue_date, built_at, status) VALUES (1, '2026-12-01', now(), 'ok'), (2, '2026-12-02', now(), 'ok')`;
+  const [, { id: latest }] = await t.db`INSERT INTO impressions (issue_id, item_id, slot, score) VALUES (1, 1, 1, 0), (2, 1, 1, 0) RETURNING id`;
+  await t.db`INSERT INTO events (type, impression_id, item_id, issue_id, created_at) VALUES ('thumb_up', ${latest}, 1, 2, now())`;
+
+  expect(await readerItem(t.db, 1)).toEqual({
+    id: 1, url: "https://a.dev/1", title: "One", author: "Ada", source: "Blog", publishedAt: new Date("2026-12-01T00:00:00Z"),
+    length: "3 min", readable: true, contentHtml: "<p>x</p>", impressionId: latest, thumb: "up",
+  });
+  expect(await readerItem(t.db, 2)).toMatchObject({ readable: false, contentHtml: null, impressionId: null, thumb: null, source: "Blog" });
+  expect(await readerItem(t.db, 99)).toBeNull();
 });
