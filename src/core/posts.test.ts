@@ -104,7 +104,7 @@ test("source errors: one shape for ingest and reader (time, type, message, detai
   ]);
   expect(sourceErrors(src({ last_error: "boom", last_success_at: null }), due, full)[0].details).toEqual([["Last success", "never"]]);
   expect(sourceErrors(src({ last_fetched_at: morning, last_success_at: morning }), due, full)).toEqual([
-    { type: "ingest", at: "Dec 14, 6:00 PM", message: "missed the scheduled ingest", link: null, details: [["Last success", "Dec 14, 6:00 AM"]] },
+    { type: "ingest", at: "Dec 14, 6:00 PM", message: "missed the scheduled fetch", link: null, details: [["Last success", "Dec 14, 6:00 AM"]] },
   ]);
   expect(sourceErrors(src({ last_fetched_at: null, last_success_at: null, has_posts: false }), due, full)).toEqual([
     { type: "ingest", at: null, message: "never fetched", link: null, details: [] },
@@ -116,8 +116,8 @@ test("source errors: one shape for ingest and reader (time, type, message, detai
     { id: 8, title: "Post 8", url: "https://a.dev/8", checkedAt, reason: null },
   ];
   expect(sourceErrors(src(), due, { readable: 18, checked: 20, failing })).toEqual([
-    { type: "reader", at: "Dec 13, 6:00 PM", message: "fetch failed (HTTP 404) for", link: { text: "Post 7", url: "https://a.dev/7" }, details: [] },
-    { type: "reader", at: "Dec 13, 6:00 PM", message: "fetch failed (reason not recorded) for", link: { text: "Post 8", url: "https://a.dev/8" }, details: [] },
+    { type: "reader", at: "Dec 13, 6:00 PM", message: "HTTP 404 for", link: { text: "Post 7", url: "https://a.dev/7" }, details: [] },
+    { type: "reader", at: "Dec 13, 6:00 PM", message: "reason not recorded for", link: { text: "Post 8", url: "https://a.dev/8" }, details: [] },
   ]);
   expect(sourceErrors(src(), due, undefined)).toEqual([
     { type: "reader", at: null, message: "all its posts are from before the reader was added, so none were checked", link: null, details: [] },

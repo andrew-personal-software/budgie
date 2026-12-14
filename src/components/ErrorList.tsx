@@ -1,6 +1,6 @@
 import type { SourceError } from "@/core/posts";
 
-const label = { ingest: "Ingest", reader: "Reader" } as const;
+const label = { ingest: "Fetch", reader: "Parse" } as const;
 
 /** Every error the same way: time, type, message (and its link), then any facts under it. Phones stack the first row. */
 export function ErrorList({ errors }: { errors: SourceError[] }) {

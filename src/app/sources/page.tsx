@@ -17,7 +17,7 @@ export default async function Sources() {
   const rows = sources.map((s) => {
     const errors = sourceErrors(s, due, coverage.get(s.id));
     // Fetch errors are for the owner; anyone else sees only that it failed.
-    if (!owner && s.last_error) for (const e of errors) if (e.type === "ingest") e.message = "the last fetch failed";
+    if (!owner && s.last_error) for (const e of errors) if (e.type === "ingest") e.message = "last fetch failed";
     return { s, errors };
   });
   const flagColumn = rows.some((r) => r.errors.length > 0);
@@ -27,8 +27,8 @@ export default async function Sources() {
       {owner && <AddSource />}
       {owner && stale > 0 && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <p className="m-0 text-[.95rem] text-brick">{stale === 1 ? "1 source needs" : `${stale} sources need`} a re-ingest.</p>
-          <Reingest path="/api/sources/ingest" label="Re-ingest stale sources" />
+          <p className="m-0 text-[.95rem] text-brick">{stale === 1 ? "1 source needs" : `${stale} sources need`} a refetch.</p>
+          <Reingest path="/api/sources/ingest" label="Refetch stale sources" />
         </div>
       )}
       {rows.length ? (

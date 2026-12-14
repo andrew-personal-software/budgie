@@ -16,20 +16,20 @@ export function Reingest({ path, label }: { path: string; label: string }) {
     setNote(null);
     try {
       const resp = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
-      if (!resp.ok) return setNote("Re-ingest failed");
+      if (!resp.ok) return setNote("Refetch failed");
       const { results } = (await resp.json()) as { results: Result[] };
       const failed = results.filter((r) => typeof r.result === "string").length;
       setNote(failed ? `${failed} of ${results.length} still failing` : `Done: ${results.reduce((n, r) => n + (r.result as number), 0)} new posts`);
       router.refresh();
     } catch {
-      setNote("Re-ingest failed");
+      setNote("Refetch failed");
     } finally {
       setBusy(false);
     }
   }
   return (
     <span className="inline-flex items-center gap-3">
-      <button type="button" className={quietButton} disabled={busy} onClick={go}>{busy ? "Re-ingesting…" : label}</button>
+      <button type="button" className={quietButton} disabled={busy} onClick={go}>{busy ? "Refetching…" : label}</button>
       {note && <small className="text-muted">{note}</small>}
     </span>
   );

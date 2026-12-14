@@ -125,7 +125,7 @@ export async function staleSourceIds(db: Db, now: Date): Promise<number[]> {
 export function ingestProblem(s: Pick<SourceRow, "last_error" | "last_fetched_at">, due: Date): string | null {
   if (s.last_error) return "The last fetch failed.";
   if (!s.last_fetched_at) return "Never fetched.";
-  if (s.last_fetched_at < due) return "Missed the last scheduled ingest.";
+  if (s.last_fetched_at < due) return "Missed the last scheduled fetch.";
   return null;
 }
 
@@ -152,7 +152,7 @@ export function sourceErrors(s: SourceRow, due: Date, coverage: Coverage | undef
     out.push({ type: "ingest", at: at && when.format(at), message, link: null, details });
   if (s.last_error) ingest(s.last_fetched_at, s.last_error, [lastSuccess]);
   else if (!s.last_fetched_at) ingest(null, "never fetched", []);
-  else if (s.last_fetched_at < due) ingest(due, "missed the scheduled ingest", [lastSuccess]);
+  else if (s.last_fetched_at < due) ingest(due, "missed the scheduled fetch", [lastSuccess]);
   if (!VIDEO_ADAPTERS.has(s.adapter)) {
     // No posts at all is not a reader problem. Posts but none checked: they all came in before the reader existed.
     if (!coverage && s.has_posts) {
@@ -160,7 +160,7 @@ export function sourceErrors(s: SourceRow, due: Date, coverage: Coverage | undef
     }
     for (const f of coverage?.failing ?? []) {
       // Rows checked before reasons were saved have none.
-      out.push({ type: "reader", at: when.format(f.checkedAt), message: `fetch failed (${f.reason ?? "reason not recorded"}) for`,
+      out.push({ type: "reader", at: when.format(f.checkedAt), message: `${f.reason ?? "reason not recorded"} for`,
         link: { text: f.title, url: f.url }, details: [] });
     }
   }
