@@ -96,6 +96,15 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE items ADD COLUMN content_html text;
   ALTER TABLE items ADD COLUMN html_checked_at timestamptz;
   `,
+  // 3: why a checked item has no reader HTML ("HTTP 404", "no article found", "too short: 42 words"). NULL once it has HTML.
+  `
+  ALTER TABLE items ADD COLUMN html_reason text;
+  `,
+  // 4: last_fetched_at moves on failures too; this one only when a fetch worked. A source without an error last succeeded then.
+  `
+  ALTER TABLE sources ADD COLUMN last_success_at timestamptz;
+  UPDATE sources SET last_success_at = last_fetched_at WHERE last_error IS NULL;
+  `,
 ];
 
 // Local dev and tests use the container from scripts/dev.sh. Deploys set DATABASE_URL.

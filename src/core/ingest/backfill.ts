@@ -1,7 +1,7 @@
 import type { Sql } from "../db";
-import { readerHtml } from "../reader";
+import { readerResult } from "../reader";
 import { FetchError, fetchAndExtract } from "./extract";
-import { isPermanent, type PoliteClient } from "./http";
+import { fetchReason, isPermanent, type PoliteClient } from "./http";
 
 export type BackfillResult = { filled: number; empty: number; failed: number };
 
@@ -19,18 +19,22 @@ export async function backfillHtml(db: Sql, client: PoliteClient, now: Date, lim
   const out: BackfillResult = { filled: 0, empty: 0, failed: 0 };
   for (const item of items) {
     let html: string | null;
+    let reason: string | null;
     try {
       const [finalUrl, ex] = await fetchAndExtract(item.url, client);
-      html = readerHtml(ex.html, finalUrl);
+      ({ html, reason } = readerResult(ex.html, finalUrl, ex.htmlReason));
     } catch (e) {
       if (!(e instanceof FetchError)) throw e;
       if (!isPermanent(e)) {
         out.failed++;
         continue;
       }
-      html = null; // a dead link or a robots.txt "no": checked, so it never blocks a --limit run
+      // A dead link or a robots.txt "no": checked, so it never blocks a --limit run.
+      html = null;
+      reason = fetchReason(e);
     }
-    await db`UPDATE items SET content_html = ${html}, html_checked_at = ${now} WHERE id = ${item.id} AND content_html IS NULL`;
+    await db`UPDATE items SET content_html = ${html}, html_checked_at = ${now}, html_reason = ${reason}
+      WHERE id = ${item.id} AND content_html IS NULL`;
     out[html ? "filled" : "empty"]++;
   }
   return out;

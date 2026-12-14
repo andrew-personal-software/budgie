@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { isReadable, READER_MIN_WORDS, readableSql, readerCoverage, readerHtml, readerItem, readerPath, sanitizeArticle } from "./reader";
+import { isReadable, READER_MIN_WORDS, readableSql, readerCoverage, readerHtml, readerItem, readerResult, readerPath, sanitizeArticle } from "./reader";
 import { testDb } from "./testdb";
 
 const BASE = "https://blog.example.com/posts/a";
@@ -88,6 +88,7 @@ test("readerCoverage: newest 20 checked articles per source; unchecked, videos a
   for (let i = 0; i < 25; i++) {
     await t.db`INSERT INTO items (id, canonical_url, url, title, site_domain, first_seen_at, content_html, html_checked_at)
       VALUES (${100 + i}, ${"a" + i}, 'u', 'T', 'a.dev', ${at(i)}, ${i % 10 >= 8 ? null : "<p>x</p>"}, ${at(i)})`;
+    if (i === 19) await t.db`UPDATE items SET html_reason = 'HTTP 404' WHERE id = 119`;
   }
   await t.db`INSERT INTO items (id, canonical_url, url, title, site_domain, first_seen_at, kind, is_teaser, content_html, html_checked_at) VALUES
     (200, 'unchecked', 'u', 'T', 'a.dev', ${at(30)}, 'article', false, NULL, NULL),
@@ -95,7 +96,8 @@ test("readerCoverage: newest 20 checked articles per source; unchecked, videos a
     (202, 'teaser', 'u', 'T', 'a.dev', ${at(32)}, 'article', true, NULL, ${at(32)}),
     (300, 'b-unchecked', 'u', 'T', 'b.dev', ${at(1)}, 'article', false, NULL, NULL)`;
   await t.db`INSERT INTO item_sources (item_id, source_id, seen_at, raw_url) SELECT id, CASE WHEN id = 300 THEN 2 ELSE 1 END, now(), 'r' FROM items`;
-  expect(await readerCoverage(t.db)).toEqual(new Map([[1, { readable: 16, checked: 20 }]]));
+  const failing = [19, 18, 9, 8].map((i) => ({ id: 100 + i, title: "T", url: "u", checkedAt: at(i), reason: i === 19 ? "HTTP 404" : null })); // newest first
+  expect(await readerCoverage(t.db)).toEqual(new Map([[1, { readable: 16, checked: 20, failing }]]));
 });
 
 test("srcset URLs with commas (Substack, Cloudinary) stay whole", () => {
@@ -103,4 +105,12 @@ test("srcset URLs with commas (Substack, Cloudinary) stay whole", () => {
   const b = "https://substackcdn.com/image/fetch/w_848,c_limit,f_webp,q_auto:good/https%3A%2F%2Fx.png";
   const out = sanitizeArticle(`<img src="${a}" srcset="${a} 424w, ${b} 848w,/rel.png 1200w">`, BASE);
   expect(out).toContain(`srcset="${a} 424w, ${b} 848w, https://blog.example.com/rel.png 1200w"`);
+});
+
+test("readerResult: the HTML, or why there is none", () => {
+  const long = `<p>${"word ".repeat(READER_MIN_WORDS)}</p>`;
+  expect(readerResult(long, BASE)).toEqual({ html: readerHtml(long, BASE), reason: null });
+  expect(readerResult("<p>too short here</p>", BASE)).toEqual({ html: null, reason: "too short: 3 words" });
+  expect(readerResult(null, BASE)).toEqual({ html: null, reason: "no article found" });
+  expect(readerResult(null, BASE, "HTTP 404")).toEqual({ html: null, reason: "HTTP 404" });
 });

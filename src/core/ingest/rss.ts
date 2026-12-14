@@ -1,7 +1,7 @@
 import { XMLParser } from "fast-xml-parser";
 import { type Adapter, capSeen, FIRST_RUN_LIMIT, type FetchResult, type RawItem, type SourceConfig } from "./base";
 import { fetchAndExtract, htmlToText, looksLikeTeaser, parseDocument, wordCount } from "./extract";
-import { decode, FetchError, type PoliteClient, raiseForStatus, type Resp } from "./http";
+import { decode, FetchError, fetchReason, type PoliteClient, raiseForStatus, type Resp } from "./http";
 import { domainOf } from "./urls";
 
 const FULL_TEXT_MIN_WORDS = 200;
@@ -201,7 +201,7 @@ export class RssAdapter implements Adapter {
     try {
       [finalUrl, ex] = await fetchAndExtract(link, client);
     } catch (err) {
-      if (err instanceof FetchError) return { ...item, html: null };
+      if (err instanceof FetchError) return { ...item, html: null, htmlReason: fetchReason(err) };
       throw err;
     }
     return {
@@ -209,6 +209,7 @@ export class RssAdapter implements Adapter {
       url: finalUrl,
       text: ex.text || text,
       html: ex.html,
+      htmlReason: ex.htmlReason,
       author: item.author || ex.author,
       publishedAt: item.publishedAt ?? ex.publishedAt,
       canonicalLink: ex.canonicalLink,

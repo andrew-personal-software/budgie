@@ -19,6 +19,8 @@ const preview = await import("./sources/preview/route");
 const email = await import("../e/[token]/route");
 const reader = await import("../r/[token]/route");
 const readerEmail = await import("../re/[token]/route");
+const ingestStale = await import("./sources/ingest/route");
+const ingestOne = await import("./sources/[id]/ingest/route");
 
 process.env.SESSION_SECRET = "s";
 process.env.LINK_SIGNING_SECRET = "l";
@@ -99,4 +101,25 @@ test("reader links log a click like /c and /e, then open /read/<itemId>", async 
   expect((await reader.GET(new Request("http://x"), params("1.nope"))).status).toBe(404);
   expect((await reader.GET(new Request("http://x"), params(signLink(imp, "l")))).status).toBe(404);
   expect((await readerEmail.GET(new Request("http://x"), params(signEmailLink(imp, "l")))).status).toBe(404);
+});
+
+test("re-ingest: owner and JSON only; all stale sources, or one source", async () => {
+  await t.db`UPDATE sources SET last_fetched_at = now(), last_error = NULL`;
+  await t.db`INSERT INTO sources (id, adapter, input_url, config_key, title, site_domain, created_at, last_fetched_at, last_error) VALUES
+    (50, 'rss', 'x', 'k50', 'Never', 'x.dev', now(), NULL, NULL),
+    (51, 'rss', 'y', 'k51', 'Broken', 'y.dev', now(), now(), 'Error: boom'),
+    (52, 'rss', 'z', 'k52', 'Fine', 'z.dev', now(), now(), NULL)`;
+  expect((await ingestStale.POST(req("/api/sources/ingest", JSON_HEADERS, {}))).status).toBe(401);
+  expect((await ingestStale.POST(req("/api/sources/ingest", { cookie: owner.cookie }, {}))).status).toBe(415);
+  const all = await ingestStale.POST(req("/api/sources/ingest", owner, {}));
+  expect(await all.json()).toEqual({ results: [{ id: 50, title: "Never", result: 0 }, { id: 51, title: "Broken", result: 0 }] });
+  const [{ n }] = await t.db`SELECT count(*)::int AS n FROM sources WHERE last_error IS NOT NULL OR last_fetched_at IS NULL`;
+  expect(n).toBe(0);
+
+  const params = (id: string) => ({ params: Promise.resolve({ id }) });
+  const one = await ingestOne.POST(req("/api/sources/52/ingest", owner, {}), params("52"));
+  expect(await one.json()).toEqual({ results: [{ id: 52, title: "Fine", result: 0 }] });
+  expect((await ingestOne.POST(req("/api/sources/999/ingest", owner, {}), params("999"))).status).toBe(404);
+  expect((await ingestOne.POST(req("/api/sources/x/ingest", owner, {}), params("x"))).status).toBe(404);
+  expect((await ingestOne.POST(req("/api/sources/52/ingest", JSON_HEADERS, {}), params("52"))).status).toBe(401);
 });

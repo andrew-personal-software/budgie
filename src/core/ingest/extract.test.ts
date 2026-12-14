@@ -79,4 +79,6 @@ test("html: Readability's article, or null when it finds none", () => {
   const nav = "<html><body><nav>Home</nav></body></html>";
   expect(extractPage(nav, "https://a.dev/p").html).toBeNull();
   expect(extractPage(nav, "https://a.dev/p").text).toBe("Home");
+  expect(extractPage(nav, "https://a.dev/p").htmlReason).toBe("no article found");
+  expect(extractPage(html("article.html"), "https://summary.example.com/posts/article").htmlReason).toBeNull();
 });
