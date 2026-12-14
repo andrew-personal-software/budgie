@@ -91,6 +91,11 @@ export const MIGRATIONS: string[] = [
     artifact_path text
   );
   `,
+  // 2: the reader. content_html is write-once; html_checked_at is NULL until ingest or the backfill tried.
+  `
+  ALTER TABLE items ADD COLUMN content_html text;
+  ALTER TABLE items ADD COLUMN html_checked_at timestamptz;
+  `,
 ];
 
 // Local dev and tests use the container from scripts/dev.sh. Deploys set DATABASE_URL.
