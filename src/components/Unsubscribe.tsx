@@ -14,7 +14,7 @@ export function Unsubscribe({ id }: { id: number }) {
     if (resp.ok) router.refresh();
   }
   return (
-    <button type="button" className={`${quietButton} col-start-2 row-span-3 row-start-1 self-center`} disabled={busy} onClick={go}>
+    <button type="button" className={`${quietButton} col-end-[-1] row-span-2 row-start-1 self-center`} disabled={busy} onClick={go}>
       Unsubscribe
     </button>
   );

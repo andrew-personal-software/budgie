@@ -36,6 +36,9 @@ code, PR, merge, deploy, local sync, task status.
    It works when seed prints `ok <url> -> <adapter>: <Title>` and ingest prints `ok <Title>: <n>` with n > 0.
    A first fetch takes at most 5 posts, so 5 is normal. `FAILED` means no adapter reads it: follow README
    "When no feed is found" (`pnpm budgie ticket <url> --parent BUDGIE-N`).
+   Reader check: `psql $DB -c "SELECT count(*) FILTER (WHERE content_html IS NOT NULL), count(*) FROM items"`. Few
+   readable posts is fine (they link to the original) but say so in the PR. A source that needs a **new adapter**
+   also needs a case in `src/core/ingest/contract.test.ts`; that test fails until it has one.
 5. **Add the entry** at the end of its section in `sources.yaml` (RSS / Atom, Sitemap, Listing):
 
    ```yaml

@@ -33,6 +33,12 @@ export default async function History() {
                 <p className="mt-[.15rem] text-[.88rem] text-muted">
                   {[r.source, r.author, r.length].filter(Boolean).join(", ")}, read at{" "}
                   <time dateTime={r.readAt.toISOString()}>{time.format(r.readAt)}</time>
+                  {r.readerHref && (
+                    <>
+                      {" · "}
+                      <a href={r.readerHref} className="text-pine underline-offset-[3px] hover:underline">Read on budgie</a>
+                    </>
+                  )}
                 </p>
               </li>
             ))}

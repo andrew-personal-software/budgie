@@ -1,7 +1,7 @@
 import { XMLParser } from "fast-xml-parser";
 import { type Adapter, capSeen, FIRST_RUN_LIMIT, type FetchResult, type RawItem, type SourceConfig } from "./base";
 import { fetchAndExtract, htmlToText, looksLikeTeaser, parseDocument, wordCount } from "./extract";
-import { decode, FetchError, type PoliteClient, raiseForStatus, type Resp } from "./http";
+import { decode, FetchError, fetchReason, type PoliteClient, raiseForStatus, type Resp } from "./http";
 import { domainOf } from "./urls";
 
 const FULL_TEXT_MIN_WORDS = 200;
@@ -191,21 +191,25 @@ export class RssAdapter implements Adapter {
       author: e.author,
       publishedAt: e.date,
       text,
+      html: e.html || null,
       isTeaser: isPaidPreview(e.html, link) || looksLikeTeaser(e.html, text),
     };
     if (wordCount(text) >= FULL_TEXT_MIN_WORDS) return item;
+    // A summary is never the reader copy: it would read as the whole post. Only the page's article can be.
     let finalUrl: string;
     let ex;
     try {
       [finalUrl, ex] = await fetchAndExtract(link, client);
     } catch (err) {
-      if (err instanceof FetchError) return item;
+      if (err instanceof FetchError) return { ...item, html: null, htmlReason: fetchReason(err) };
       throw err;
     }
     return {
       ...item,
       url: finalUrl,
       text: ex.text || text,
+      html: ex.html,
+      htmlReason: ex.htmlReason,
       author: item.author || ex.author,
       publishedAt: item.publishedAt ?? ex.publishedAt,
       canonicalLink: ex.canonicalLink,

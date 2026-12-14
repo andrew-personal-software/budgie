@@ -84,3 +84,32 @@ test("fetch: Substack paid previews are teasers", async () => {
   expect(web.urls()).toEqual([url]);
   expect(Object.fromEntries(result.items.map((i) => [i.title, i.isTeaser]))).toEqual({ "Entry 1": true, "Entry 2": false });
 });
+
+test("fetch: html from a full-text feed or the extracted page; a summary is never the reader copy", async () => {
+  const url = "https://gen.example.com/feed";
+  const [long, short] = entries(2);
+  long.body = `<![CDATA[<p>${"word ".repeat(250)}</p>]]>`;
+  short.body = `<![CDATA[<p>${"summary ".repeat(150)}</p>]]>`; // past the reader minimum, under the full-text one
+  const [, , junk] = entries(3);
+  junk.body = short.body;
+  const web = new FakeWeb({ [url]: rss([long, short, junk]), [junk.link]: "<html><body><nav>Home</nav></body></html>" });
+  const got = Object.fromEntries((await new RssAdapter().fetch({ feed_url: url }, {}, web.client())).items.map((i) => [i.title, i.html]));
+  expect(got["Entry 1"]).toBe(`<p>${"word ".repeat(250)}</p>`);
+  expect(got["Entry 2"]).toBeNull(); // the page 404s
+  expect(got["Entry 3"]).toBeNull(); // the page has no article
+
+  const feed = "https://summary.example.com/feed";
+  const web2 = new FakeWeb({ [feed]: fixture("rss_summary.xml"), "https://summary.example.com/posts/article": fixture("article.html") });
+  const [item] = (await new RssAdapter().fetch({ feed_url: feed }, {}, web2.client())).items;
+  expect(item.html).toContain("Distributed systems fail");
+  expect(item.html).toContain("<p>");
+});
+
+test("fetch: why a summary entry has no reader HTML", async () => {
+  const url = "https://gen.example.com/feed";
+  const [gone, junk] = entries(2);
+  gone.body = junk.body = "<![CDATA[<p>a short summary</p>]]>";
+  const web = new FakeWeb({ [url]: rss([gone, junk]), [gone.link]: { status: 404 }, [junk.link]: "<html><body><nav>Home</nav></body></html>" });
+  const got = Object.fromEntries((await new RssAdapter().fetch({ feed_url: url }, {}, web.client())).items.map((i) => [i.title, i.htmlReason]));
+  expect(got).toEqual({ "Entry 1": "HTTP 404", "Entry 2": "no article found" });
+});

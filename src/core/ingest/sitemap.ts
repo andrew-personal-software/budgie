@@ -153,6 +153,8 @@ export class SitemapAdapter implements Adapter {
         author: ex.author,
         publishedAt: ex.publishedAt ?? pages.get(url) ?? null,
         text: ex.text,
+        html: ex.html,
+        htmlReason: ex.htmlReason,
         canonicalLink: ex.canonicalLink,
         isTeaser: ex.isTeaser,
       });

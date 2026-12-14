@@ -1,4 +1,4 @@
-import { Readability } from "@mozilla/readability";
+import { isProbablyReaderable, Readability } from "@mozilla/readability";
 import { parseHTML } from "linkedom";
 import { FetchError, type PoliteClient, raiseForStatus } from "./http";
 
@@ -15,6 +15,9 @@ export type Extracted = {
   author: string | null;
   publishedAt: Date | null;
   text: string;
+  /** Readability's article HTML; null when it found no article (the body fallback is fine for `text`, not for reading). */
+  html: string | null;
+  htmlReason: string | null;
   canonicalLink: string | null;
   isTeaser: boolean;
 };
@@ -130,7 +133,8 @@ export function extractPage(html: string, url: string): Extracted {
   const title = meta(doc, "og:title") || article?.title?.trim() || doc.querySelector("title")?.textContent?.trim() || null;
   if (!published) published = parseDatetime(article?.publishedTime) ?? shownDate(doc, url);
   const author = ldAuthor(ld) || (metaAuthor && !/^https?:/.test(metaAuthor) ? cleanAuthors([metaAuthor]) : null) || cleanAuthors([article?.byline ?? ""]);
-  return { title, author, publishedAt: published, text, canonicalLink, isTeaser: looksLikeTeaser(html, text) };
+  const readable = !!article?.content && isProbablyReaderable(doc as unknown as Document);
+  return { title, author, publishedAt: published, text, html: readable ? (article?.content ?? null) : null, htmlReason: readable ? null : "no article found", canonicalLink, isTeaser: looksLikeTeaser(html, text) };
 }
 
 export async function fetchAndExtract(url: string, client: PoliteClient): Promise<[string, Extracted]> {

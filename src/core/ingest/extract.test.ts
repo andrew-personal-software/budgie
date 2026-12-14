@@ -70,3 +70,15 @@ test("an organization in JSON-LD is not an author", () => {
   expect(extractPage(ld({ "@type": "Organization", name: "Anthropic" }), "https://a.dev/p").author).toBeNull();
   expect(extractPage(ld([{ "@type": "Person", name: "Ada" }, { "@type": "Organization", name: "Acme" }]), "https://a.dev/p").author).toBe("Ada");
 });
+
+test("html: Readability's article, or null when it finds none", () => {
+  const ex = extractPage(html("article.html"), "https://summary.example.com/posts/article");
+  expect(ex.html).toContain("<p>");
+  expect(ex.html).toContain("Distributed systems fail");
+  expect(ex.html).not.toContain("Home | About");
+  const nav = "<html><body><nav>Home</nav></body></html>";
+  expect(extractPage(nav, "https://a.dev/p").html).toBeNull();
+  expect(extractPage(nav, "https://a.dev/p").text).toBe("Home");
+  expect(extractPage(nav, "https://a.dev/p").htmlReason).toBe("no article found");
+  expect(extractPage(html("article.html"), "https://summary.example.com/posts/article").htmlReason).toBeNull();
+});

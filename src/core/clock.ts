@@ -35,3 +35,14 @@ export function lastLiveDate(now: Date): string {
   const today = issueDateFor(now);
   return now >= goLiveAt(today) ? today : addDays(today, -1);
 }
+
+// The ingest timer in deploy/hawk.json runs at these ET hours. Keep the two in step.
+const INGEST_HOURS = [6, 18];
+const INGEST_GRACE_MS = 60 * 60 * 1000;
+
+/** The newest scheduled ingest that has had an hour to finish. A source last checked before it missed a run. */
+export function lastIngestDue(now: Date): Date {
+  const today = issueDateFor(now);
+  const runs = [addDays(today, -1), today].flatMap((day) => INGEST_HOURS.map((h) => etTime(day, h)));
+  return runs.filter((t) => t.getTime() + INGEST_GRACE_MS <= now.getTime()).at(-1)!;
+}

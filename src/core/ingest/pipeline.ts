@@ -1,5 +1,6 @@
 import type { Db, Sql } from "../db";
 import type { Adapter, RawItem } from "./base";
+import { readerResult } from "../reader";
 import { wordCount } from "./extract";
 import type { PoliteClient } from "./http";
 import { canonicalizeUrl, dedupKey, domainOf } from "./urls";
@@ -24,19 +25,25 @@ function canonical(raw: RawItem): string {
 export async function storeRawItem(db: Db, sourceId: number, rawIn: RawItem, now: Date): Promise<{ id: number; created: boolean }> {
   // Postgres text rejects NUL, which scraped pages sometimes carry.
   const clean = (s: string) => s.replace(/\0/g, "");
-  const raw = { ...rawIn, url: clean(rawIn.url), title: clean(rawIn.title), text: clean(rawIn.text), author: rawIn.author && clean(rawIn.author) };
+  const raw = { ...rawIn, url: clean(rawIn.url), title: clean(rawIn.title), text: clean(rawIn.text), html: rawIn.html && clean(rawIn.html), author: rawIn.author && clean(rawIn.author) };
   const url = canonical(raw);
   const key = dedupKey(raw.title, raw.author);
   let [item] = await db<{ id: number }[]>`SELECT id FROM items WHERE canonical_url = ${url}`;
   if (!item && key) [item] = await db<{ id: number }[]>`SELECT id FROM items WHERE dedup_key = ${key} ORDER BY id LIMIT 1`;
   const created = !item;
+  // Relative links resolve against the page they came from, not the canonical URL.
+  const { html, reason } = (raw.kind ?? "article") === "article" ? readerResult(raw.html, raw.url, raw.htmlReason) : { html: null, reason: null };
   if (!item) {
     const published = raw.publishedAt && raw.publishedAt > now ? now : raw.publishedAt;
     [item] = await db<{ id: number }[]>`INSERT INTO items
-      (canonical_url, url, title, author, site_domain, published_at, first_seen_at, text, word_count, dedup_key, is_teaser, kind, media)
+      (canonical_url, url, title, author, site_domain, published_at, first_seen_at, text, word_count, dedup_key, is_teaser, kind, media,
+        content_html, html_checked_at, html_reason)
       VALUES (${url}, ${raw.url}, ${raw.title}, ${raw.author}, ${domainOf(url)}, ${published}, ${now}, ${raw.text}, ${wordCount(raw.text)},
-        ${key}, ${raw.isTeaser ?? false}, ${raw.kind ?? "article"}, ${raw.media ? db.json(raw.media) : null})
+        ${key}, ${raw.isTeaser ?? false}, ${raw.kind ?? "article"}, ${raw.media ? db.json(raw.media) : null}, ${html}, ${now}, ${reason})
       RETURNING id`;
+  } else if (html) {
+    // content_html is write-once: a later sighting only fills a NULL.
+    await db`UPDATE items SET content_html = ${html}, html_checked_at = ${now}, html_reason = NULL WHERE id = ${item.id} AND content_html IS NULL`;
   }
   await db`INSERT INTO item_sources (item_id, source_id, seen_at, raw_url) VALUES (${item.id}, ${sourceId}, ${now}, ${raw.url})
     ON CONFLICT DO NOTHING`;
@@ -53,9 +60,22 @@ export async function ingestSource(db: Sql, source: SourceRow, client: PoliteCli
   return (await db.begin(async (t) => {
     let fresh = 0;
     for (const raw of result.items) fresh += (await storeRawItem(t, source.id, raw, now)).created ? 1 : 0;
-    await t`UPDATE sources SET state = ${t.json(result.state as never)}, last_fetched_at = ${now}, last_error = NULL WHERE id = ${source.id}`;
+    await t`UPDATE sources SET state = ${t.json(result.state as never)}, last_fetched_at = ${now}, last_success_at = ${now}, last_error = NULL
+      WHERE id = ${source.id}`;
     return fresh;
   })) as number;
+}
+
+/** New items, or the error (also saved on the source). Never throws. */
+async function ingestOrRecord(db: Sql, s: SourceRow, client: PoliteClient, adapters: Map<string, Adapter>, now: Date): Promise<number | string> {
+  try {
+    return await ingestSource(db, s, client, adapters, now);
+  } catch (e) {
+    const message = (e instanceof Error ? `${e.name}: ${e.message}` : String(e)).slice(0, ERROR_MAX);
+    console.warn(`source ${s.id} (${s.title}) failed: ${message}`);
+    await db`UPDATE sources SET last_error = ${message}, last_fetched_at = ${now} WHERE id = ${s.id}`;
+    return message;
+  }
 }
 
 /** Ingests every active source. One failing source never stops the run. */
@@ -71,15 +91,26 @@ export function ingestExitCode(results: Map<number, number | string>): number {
 export async function ingestAll(db: Sql, client: PoliteClient, adapters: Map<string, Adapter>, now: Date): Promise<Map<number, number | string>> {
   const sources = await db<SourceRow[]>`SELECT id, title, adapter, config, state FROM sources WHERE status = 'active' ORDER BY id`;
   const results = new Map<number, number | string>();
-  for (const s of sources) {
-    try {
-      results.set(s.id, await ingestSource(db, s, client, adapters, now));
-    } catch (e) {
-      const message = (e instanceof Error ? `${e.name}: ${e.message}` : String(e)).slice(0, ERROR_MAX);
-      console.warn(`source ${s.id} (${s.title}) failed: ${message}`);
-      await db`UPDATE sources SET last_error = ${message}, last_fetched_at = ${now} WHERE id = ${s.id}`;
-      results.set(s.id, message);
-    }
-  }
+  for (const s of sources) results.set(s.id, await ingestOrRecord(db, s, client, adapters, now));
   return results;
+}
+
+// Below the DB pool (5): each source holds a connection while it stores. The client keeps one request at a time per host.
+export const REINGEST_CONCURRENCY = 4;
+
+/** Ingests the given sources now (the sources page's re-ingest), several at once. Unknown and unsubscribed ids are skipped. */
+export async function ingestSources(db: Sql, client: PoliteClient, adapters: Map<string, Adapter>, now: Date, ids: number[]) {
+  if (!ids.length) return [];
+  const sources = await db<SourceRow[]>`SELECT id, title, adapter, config, state FROM sources
+    WHERE status = 'active' AND id = ANY(${ids}::int[]) ORDER BY id`;
+  const out: { id: number; title: string; result: number | string }[] = new Array(sources.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < sources.length) {
+      const i = next++;
+      out[i] = { id: sources[i].id, title: sources[i].title, result: await ingestOrRecord(db, sources[i], client, adapters, now) };
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(REINGEST_CONCURRENCY, sources.length) }, worker));
+  return out;
 }

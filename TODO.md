@@ -13,7 +13,6 @@
 - `issues` table is missing from the Parquet export.
 - Sessions can only be revoked by rotating `SESSION_SECRET`; the README doesn't say so.
 - `backup_db` creates an empty DB when the path is wrong.
-- Sources page shows times in UTC, not ET.
 - Pages with no date metadata get no date (first_seen_at is used). Items ingested by the Python app before 2.0.0 may still carry a guessed date.
 - `pnpm budgie ticket` takes URLs one by one; it does not re-check every `sources:` entry, and the web UI's "no feed found" does not file a ticket by itself.
 - The listing adapter reads only the first page of the index, so a blog that posts more than a page between runs loses the overflow.

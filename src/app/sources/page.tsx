@@ -1,31 +1,41 @@
 import { AddSource } from "@/components/AddSource";
-import { Empty, listItem, Page } from "@/components/ui";
-import { Unsubscribe } from "@/components/Unsubscribe";
-import { activeSources } from "@/core/posts";
+import { Reingest } from "@/components/Reingest";
+import { SourceItem } from "@/components/SourceItem";
+import { Empty, Page } from "@/components/ui";
+import { lastIngestDue } from "@/core/clock";
+import { activeSources, sourceErrors } from "@/core/posts";
+import { readerCoverage } from "@/core/reader";
 import { db } from "@/server/db";
 import { currentOwner } from "@/server/owner";
 
 export const metadata = { title: "Sources" };
-const checked = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 
 export default async function Sources() {
   const owner = await currentOwner();
-  const sources = await activeSources(db());
+  const [sources, coverage] = await Promise.all([activeSources(db()), readerCoverage(db())]);
+  const due = lastIngestDue(new Date());
+  const rows = sources.map((s) => {
+    const errors = sourceErrors(s, due, coverage.get(s.id));
+    // Fetch errors are for the owner; anyone else sees only that it failed.
+    if (!owner && s.last_error) for (const e of errors) if (e.type === "ingest") e.message = "the last fetch failed";
+    return { s, errors };
+  });
+  const flagColumn = rows.some((r) => r.errors.length > 0);
+  const stale = rows.filter((r) => r.errors.some((e) => e.type === "ingest")).length;
   return (
     <Page title="Sources">
       {owner && <AddSource />}
-      {sources.length ? (
+      {owner && stale > 0 && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <p className="m-0 text-[.95rem] text-brick">{stale === 1 ? "1 source needs" : `${stale} sources need`} a re-ingest.</p>
+          <Reingest path="/api/sources/ingest" label="Re-ingest stale sources" />
+        </div>
+      )}
+      {rows.length ? (
         <ul className="m-0 list-none p-0">
-          {sources.map((s) => (
-            <li key={s.id} className={`grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-[.2rem] py-[.8rem] ${listItem}`}>
-              <strong className="text-[1.1rem] font-medium">{s.title}</strong>
-              <small className="col-start-1 text-muted">
-                {s.site_domain}, {s.adapter === "rss" ? "feed" : s.adapter},{" "}
-                {s.last_fetched_at ? `checked ${checked.format(s.last_fetched_at)} UTC` : "not checked yet"}
-              </small>
-              {owner && s.last_error && <small className="col-start-1 wrap-anywhere text-brick">{s.last_error}</small>}
-              {owner && <Unsubscribe id={s.id} />}
-            </li>
+          {rows.map(({ s, errors }) => (
+            <SourceItem key={s.id} id={s.id} title={s.title} url={s.input_url} meta={`${s.site_domain}, ${s.adapter === "rss" ? "feed" : s.adapter}`}
+              errors={errors} owner={owner} flagColumn={flagColumn} />
           ))}
         </ul>
       ) : (

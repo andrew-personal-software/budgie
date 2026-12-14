@@ -5,12 +5,12 @@ import { afterEach, beforeEach, expect, test } from "vitest";
 import { testDb } from "../testdb";
 import type { Adapter, FetchResult, RawItem } from "./base";
 import { PoliteClient } from "./http";
-import { ingestAll, storeRawItem } from "./pipeline";
+import { ingestAll, ingestSources, REINGEST_CONCURRENCY, storeRawItem } from "./pipeline";
 import { preview, seedFromYaml, subscribe } from "./sources";
 
 const NOW = new Date("2026-10-27T10:30:00Z");
 const client = new PoliteClient({ fetch: (async () => new Response("", { status: 404 })) as typeof fetch });
-const raw = (url: string, o: Partial<RawItem> = {}): RawItem => ({ url, title: "A Post", author: null, publishedAt: null, text: "word ".repeat(300), ...o });
+const raw = (url: string, o: Partial<RawItem> = {}): RawItem => ({ url, title: "A Post", author: null, publishedAt: null, text: "word ".repeat(300), html: null, ...o });
 
 /** discover() knows the URLs in `known`; fetch() returns items[config.url], or throws the error stored there. */
 class FakeAdapter implements Adapter {
@@ -104,4 +104,93 @@ test("store strips NUL characters", async () => {
   const { id } = await storeRawItem(t.db, 1, raw("https://a.dev/nul", { title: "T\u0000", text: "a\u0000 b", author: "J\u0000" }), NOW);
   const [item] = await t.db`SELECT title, text, author FROM items WHERE id = ${id}`;
   expect(item).toEqual({ title: "T", text: "a b", author: "J" });
+});
+
+test("store: content_html is sanitized, write-once, fills NULLs", async () => {
+  const long = (w: string) => `<p onclick="x()">${`${w} `.repeat(150)}</p><img src="/a.png">`;
+  const row = async (id: number) => (await t.db`SELECT content_html, html_checked_at FROM items WHERE id = ${id}`)[0];
+
+  const a = await storeRawItem(t.db, 1, raw("https://a.dev/html", { title: "H", html: long("alpha") }), NOW);
+  const first = await row(a.id);
+  expect(first.content_html).toContain("alpha");
+  expect(first.content_html).not.toContain("onclick");
+  expect(first.content_html).toContain('src="https://a.dev/a.png"');
+  expect(first.html_checked_at).toEqual(NOW);
+  await storeRawItem(t.db, 2, raw("https://a.dev/html", { title: "H", html: long("beta") }), new Date(NOW.getTime() + 1000));
+  expect(await row(a.id)).toEqual(first);
+
+  const b = await storeRawItem(t.db, 1, raw("https://a.dev/short", { title: "S", html: "<p>short</p>" }), NOW);
+  expect(await row(b.id)).toEqual({ content_html: null, html_checked_at: NOW });
+  const later = new Date(NOW.getTime() + 5000);
+  await storeRawItem(t.db, 2, raw("https://a.dev/short", { title: "S", html: long("gamma") }), later);
+  expect(await row(b.id)).toMatchObject({ html_checked_at: later });
+  expect((await row(b.id)).content_html).toContain("gamma");
+
+  const v = await storeRawItem(t.db, 1, raw("https://youtube.com/watch?v=y", { title: "V", kind: "video", html: long("delta") }), NOW);
+  expect((await row(v.id)).content_html).toBeNull();
+});
+
+test("ingest sources: only the given active sources, failures recorded and returned", async () => {
+  const fake = new FakeAdapter([], { "https://a.dev": [raw("https://a.dev/1")], "https://b.dev": new Error("boom"), "https://c.dev": [raw("https://c.dev/1")] });
+  await t.db`UPDATE sources SET last_error = 'old failure' WHERE id = 1`;
+  expect(await ingestSources(t.db, client, new Map([["fake", fake]]), NOW, [1, 2, 3, 99])).toEqual([
+    { id: 1, title: "A", result: 1 },
+    { id: 2, title: "B", result: "Error: boom" },
+  ]);
+  const rows = await t.db`SELECT id, last_error, last_fetched_at FROM sources ORDER BY id`;
+  expect(rows.map((r) => ({ ...r }))).toEqual([
+    { id: 1, last_error: null, last_fetched_at: NOW },
+    { id: 2, last_error: "Error: boom", last_fetched_at: NOW },
+    { id: 3, last_error: null, last_fetched_at: null },
+  ]);
+  expect(await ingestSources(t.db, client, new Map([["fake", fake]]), NOW, [])).toEqual([]);
+});
+
+test("ingest sources: several at once, at most REINGEST_CONCURRENCY, results in id order", async () => {
+  await t.db`INSERT INTO sources (id, adapter, input_url, config_key, config, title, site_domain, created_at, status)
+    SELECT g, 'slow', 's' || g, 's' || g, '{}', 'S' || g, 's.dev', ${NOW}, 'active' FROM generate_series(10, 17) g`;
+  let inflight = 0;
+  let peak = 0;
+  const slow: Adapter = {
+    name: "slow",
+    discover: async () => null,
+    fetch: async () => {
+      peak = Math.max(peak, ++inflight);
+      await new Promise((r) => setTimeout(r, 20));
+      inflight--;
+      return { items: [], state: {} };
+    },
+  };
+  const ids = [17, 10, 11, 12, 13, 14, 15, 16];
+  const results = await ingestSources(t.db, client, new Map([["slow", slow]]), NOW, ids);
+  expect(results.map((r) => r.id)).toEqual([10, 11, 12, 13, 14, 15, 16, 17]);
+  expect(peak).toBeGreaterThan(1);
+  expect(peak).toBeLessThanOrEqual(REINGEST_CONCURRENCY);
+});
+
+test("store: html_reason says why there is no reader HTML, and clears when it is filled", async () => {
+  const reason = async (id: number) => (await t.db`SELECT html_reason FROM items WHERE id = ${id}`)[0].html_reason;
+  const a = await storeRawItem(t.db, 1, raw("https://a.dev/r1", { title: "R1", html: "<p>three words here</p>" }), NOW);
+  expect(await reason(a.id)).toBe("too short: 3 words");
+  const b = await storeRawItem(t.db, 1, raw("https://a.dev/r2", { title: "R2", html: null, htmlReason: "HTTP 404" }), NOW);
+  expect(await reason(b.id)).toBe("HTTP 404");
+  const c = await storeRawItem(t.db, 1, raw("https://a.dev/r3", { title: "R3", html: null }), NOW);
+  expect(await reason(c.id)).toBe("no article found");
+  await storeRawItem(t.db, 2, raw("https://a.dev/r2", { title: "R2", html: `<p>${"word ".repeat(150)}</p>` }), NOW);
+  expect(await reason(b.id)).toBeNull();
+  const v = await storeRawItem(t.db, 1, raw("https://youtube.com/watch?v=z", { title: "V", kind: "video", html: null }), NOW);
+  expect(await reason(v.id)).toBeNull();
+});
+
+test("last_success_at moves only when a fetch works", async () => {
+  const later = new Date(NOW.getTime() + 60_000);
+  const fake = new FakeAdapter([], { "https://a.dev": [], "https://b.dev": new Error("down") });
+  await ingestSources(t.db, client, new Map([["fake", fake]]), NOW, [1, 2]);
+  await t.db`UPDATE sources SET config = '{"url": "https://b.dev"}' WHERE id = 1`; // now source 1 fails too
+  await ingestSources(t.db, client, new Map([["fake", fake]]), later, [1]);
+  const rows = await t.db`SELECT id, last_success_at, last_fetched_at FROM sources WHERE id IN (1, 2) ORDER BY id`;
+  expect(rows.map((r) => ({ ...r }))).toEqual([
+    { id: 1, last_success_at: NOW, last_fetched_at: later },
+    { id: 2, last_success_at: null, last_fetched_at: NOW },
+  ]);
 });
