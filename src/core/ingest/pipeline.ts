@@ -3,6 +3,7 @@ import type { Adapter, RawItem } from "./base";
 import { readerResult } from "../reader";
 import { wordCount } from "./extract";
 import type { PoliteClient } from "./http";
+import { findIcon } from "./icon";
 import { canonicalizeUrl, dedupKey, domainOf } from "./urls";
 
 const ERROR_MAX = 500;
@@ -51,7 +52,23 @@ export async function storeRawItem(db: Db, sourceId: number, rawIn: RawItem, now
   return { id: item.id, created };
 }
 
-type SourceRow = { id: number; title: string; adapter: string; config: Record<string, unknown>; state: Record<string, unknown> };
+type SourceRow = {
+  id: number; title: string; adapter: string; config: Record<string, unknown>; state: Record<string, unknown>;
+  input_url?: string; icon_checked_at?: Date | null;
+};
+
+const ICON_MAX_AGE_MS = 30 * 86400_000;
+
+/** Looks up the source's site icon when it never did or did over 30 days ago. Never throws. */
+async function refreshIcon(db: Sql, s: SourceRow, client: PoliteClient, now: Date): Promise<void> {
+  if (!s.input_url || (s.icon_checked_at && now.getTime() - s.icon_checked_at.getTime() < ICON_MAX_AGE_MS)) return;
+  try {
+    const icon = await findIcon(s.input_url, client);
+    await db`UPDATE sources SET icon_url = ${icon}, icon_checked_at = ${now} WHERE id = ${s.id}`;
+  } catch (e) {
+    console.warn(`source ${s.id} icon lookup failed: ${e instanceof Error ? e.message : e}`);
+  }
+}
 
 /** Fetches one source and stores what it found, in one transaction. Returns the number of new items. */
 export async function ingestSource(db: Sql, source: SourceRow, client: PoliteClient, adapters: Map<string, Adapter>, now: Date): Promise<number> {
@@ -70,7 +87,9 @@ export async function ingestSource(db: Sql, source: SourceRow, client: PoliteCli
 /** New items, or the error (also saved on the source). Never throws. */
 async function ingestOrRecord(db: Sql, s: SourceRow, client: PoliteClient, adapters: Map<string, Adapter>, now: Date): Promise<number | string> {
   try {
-    return await ingestSource(db, s, client, adapters, now);
+    const fresh = await ingestSource(db, s, client, adapters, now);
+    await refreshIcon(db, s, client, now);
+    return fresh;
   } catch (e) {
     const message = (e instanceof Error ? `${e.name}: ${e.message}` : String(e)).slice(0, ERROR_MAX);
     console.warn(`source ${s.id} (${s.title}) failed: ${message}`);
@@ -90,7 +109,7 @@ export function ingestExitCode(results: Map<number, number | string>): number {
 }
 
 export async function ingestAll(db: Sql, client: PoliteClient, adapters: Map<string, Adapter>, now: Date): Promise<Map<number, number | string>> {
-  const sources = await db<SourceRow[]>`SELECT id, title, adapter, config, state FROM sources WHERE status = 'active' ORDER BY id`;
+  const sources = await db<SourceRow[]>`SELECT id, title, adapter, config, state, input_url, icon_checked_at FROM sources WHERE status = 'active' ORDER BY id`;
   const results = new Map<number, number | string>();
   for (const s of sources) results.set(s.id, await ingestOrRecord(db, s, client, adapters, now));
   return results;
@@ -102,7 +121,7 @@ export const REINGEST_CONCURRENCY = 4;
 /** Ingests the given sources now (the sources page's re-ingest), several at once. Unknown and unsubscribed ids are skipped. */
 export async function ingestSources(db: Sql, client: PoliteClient, adapters: Map<string, Adapter>, now: Date, ids: number[]) {
   if (!ids.length) return [];
-  const sources = await db<SourceRow[]>`SELECT id, title, adapter, config, state FROM sources
+  const sources = await db<SourceRow[]>`SELECT id, title, adapter, config, state, input_url, icon_checked_at FROM sources
     WHERE status = 'active' AND id = ANY(${ids}::int[]) ORDER BY id`;
   const out: { id: number; title: string; result: number | string }[] = new Array(sources.length);
   let next = 0;

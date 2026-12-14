@@ -204,3 +204,22 @@ test("store: the item image goes in media.image_url, next to other media", async
   expect(await media(b.id)).toEqual({ video_id: "y", image_url: "https://a.dev/b.png" });
   expect(await media(c.id)).toBeNull();
 });
+
+test("ingest saves the source icon, and looks again only after 30 days", async () => {
+  const fake = new FakeAdapter(["https://a.dev"], { "https://a.dev": [] });
+  const adapters = new Map([["fake", fake as Adapter]]);
+  const homepages: string[] = [];
+  const web = new PoliteClient({ sleep: async () => {}, fetch: (async (input: string | URL | Request) => {
+    const u = String(input);
+    if (u === "https://a.dev/") homepages.push(u);
+    return u === "https://a.dev/" ? new Response('<link rel="icon" href="/i.png">') : new Response("", { status: 404 });
+  }) as typeof fetch });
+  await subscribe(t.db, "https://a.dev", web, [fake], NOW);
+  await ingestAll(t.db, web, adapters, NOW);
+  const [s] = await t.db`SELECT icon_url, icon_checked_at FROM sources WHERE id = 4`;
+  expect(s).toEqual({ icon_url: "https://a.dev/i.png", icon_checked_at: NOW });
+  await ingestAll(t.db, web, adapters, new Date(NOW.getTime() + 29 * 86400_000));
+  expect(homepages).toHaveLength(1);
+  await ingestAll(t.db, web, adapters, new Date(NOW.getTime() + 31 * 86400_000));
+  expect(homepages).toHaveLength(2);
+});
