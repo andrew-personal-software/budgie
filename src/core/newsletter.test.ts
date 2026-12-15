@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "vitest";
-import { newsletterDays, pageParam, sourceArticles } from "./newsletter";
+import { pageParam, pastDay, pastIssues, sourceArticles } from "./newsletter";
 import { BACKFILL_SOURCE_EVENTS } from "./db";
 import { testDb } from "./testdb";
 
@@ -17,7 +17,7 @@ beforeAll(async () => {
     (2, 'p2', 'https://a.dev/2', 'New', 'a.dev', '2026-12-11T00:00:00Z', NULL, 'article', '<p>x</p>')`;
   await t.db`INSERT INTO item_sources (item_id, source_id, seen_at, raw_url) VALUES (1, 1, now(), 'r1'), (2, 1, now(), 'r2')`;
   await t.db`INSERT INTO issues (id, issue_date, built_at, status) VALUES
-    (1, '2026-12-11', now(), 'ok'), (2, '2026-12-12', now(), 'failed'), (3, '2026-12-16', now(), 'ok')`;
+    (1, '2026-12-11', now(), 'ok'), (2, '2026-12-12', now(), 'failed'), (3, '2026-12-16', now(), 'ok'), (4, '2026-12-14', now(), 'ok')`;
   await t.db`INSERT INTO impressions (issue_id, item_id, slot, score) VALUES (1, 1, 1, 0), (1, 2, 2, 0)`;
 });
 afterAll(() => t.drop());
@@ -26,20 +26,17 @@ test("pageParam", () => {
   expect([pageParam(undefined), pageParam("3"), pageParam("0"), pageParam("x"), pageParam(["2", "5"])]).toEqual([1, 3, 1, 1, 2]);
 });
 
-test("newsletter: live issues and source events by ET day, newest first, paged", async () => {
-  const { rows, pages, total } = await newsletterDays(t.db, now, "secret", 1);
-  // 12-13 ET holds the removal (03:00Z on the 14th). The failed issue, the future issue and the future source are left out.
-  expect(rows.map((r) => r.day)).toEqual(["2026-12-13", "2026-12-11", "2026-12-10"]);
-  expect([pages, total]).toEqual([1, 3]);
-  const [removed, issue, added] = rows;
-  expect(removed.issue).toBeNull();
-  expect(removed.events).toMatchObject([{ type: "removed", sourceId: 2, title: "B" }]);
-  expect(issue.posts.map((p) => p.title)).toEqual(["Old", "New"]);
-  expect(issue.events).toEqual([]);
-  expect(added.events.map((e) => [e.type, e.sourceId])).toEqual([["added", 1], ["added", 2]]);
+test("past days: live ok issues with posts before the day, newest first, with post counts", async () => {
+  // The failed issue, the issue with no posts (12-14) and the future issue are left out.
+  expect((await pastIssues(t.db, now, "2026-12-15", 5)).map((i) => [i.issue_date, i.postCount])).toEqual([["2026-12-11", 2]]);
+  expect(await pastIssues(t.db, now, "2026-12-11", 5)).toEqual([]);
+});
 
-  const p2 = await newsletterDays(t.db, now, "secret", 2, 2);
-  expect([p2.rows.map((r) => r.day), p2.pages]).toEqual([["2026-12-10"], 2]);
+test("past day: a live ok issue's posts and the past day before it", async () => {
+  expect(await pastDay(t.db, now, "2026-12-14", "secret")).toEqual({ posts: [], next: expect.objectContaining({ issue_date: "2026-12-11", postCount: 2 }) });
+  const day = await pastDay(t.db, now, "2026-12-11", "secret");
+  expect([day?.posts.map((p) => p.title), day?.next]).toEqual([["Old", "New"], null]);
+  for (const d of ["2026-12-12", "2026-12-16", "2026-12-13"]) expect(await pastDay(t.db, now, d, "secret")).toBeNull();
 });
 
 test("source page: any source, its articles newest first, with reader links", async () => {
@@ -49,11 +46,4 @@ test("source page: any source, its articles newest first, with reader links", as
   expect((await sourceArticles(t.db, 2, 1))?.source.status).toBe("unsubscribed");
   expect(await sourceArticles(t.db, 99, 1)).toBeNull();
   expect((await sourceArticles(t.db, 1, 2, 1))?.articles).toMatchObject({ page: 2, pages: 2, total: 2 });
-});
-
-test("newsletter: a removal stays on its day after the source is added back", async () => {
-  await t.db`INSERT INTO source_events (source_id, type, at) VALUES (2, 'added', '2026-12-15T15:00:00Z')`;
-  const { rows } = await newsletterDays(t.db, now, "secret", 1);
-  expect(rows.map((r) => [r.day, r.events.map((e) => e.type)])).toEqual([
-    ["2026-12-15", ["added"]], ["2026-12-13", ["removed"]], ["2026-12-11", []], ["2026-12-10", ["added", "added"]]]);
 });

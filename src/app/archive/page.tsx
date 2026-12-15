@@ -1,6 +1,6 @@
 import { permanentRedirect } from "next/navigation";
 
-// The archive is now the Newsletter page.
+// The archive is now the past days under the landing page.
 export default function Archive() {
-  permanentRedirect("/newsletter");
+  permanentRedirect("/");
 }

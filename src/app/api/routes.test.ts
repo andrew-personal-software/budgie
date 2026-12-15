@@ -15,6 +15,7 @@ setAdapters([{
 
 const feedback = await import("./feedback/route");
 const progress = await import("./progress/route");
+const days = await import("./days/[day]/route");
 const sources = await import("./sources/route");
 const preview = await import("./sources/preview/route");
 const email = await import("../e/[token]/route");
@@ -64,6 +65,11 @@ test("share sheet: an Authentik app password signs in like the browser; 201 or 4
   expect(await p.json()).toEqual({ found: false, message: "No feed found" });
   const found = await preview.POST(req("/api/sources/preview", owner, { url: "https://netflixtechblog.com" }));
   expect(await found.json()).toEqual({ found: true, adapter: "rss", title: "Netflix", site_domain: "netflixtechblog.com", preview_titles: ["A"] });
+});
+
+test("days: a bad or unknown day is 404", async () => {
+  const get = (day: string) => days.GET(new Request("http://x"), { params: Promise.resolve({ day }) });
+  for (const d of ["2026-02-30", "nope", "2026-01-01"]) expect((await get(d)).status).toBe(404);
 });
 
 test("progress: any signed-in user, JSON, known item; saved under their name", async () => {

@@ -27,7 +27,7 @@ Secrets are in `/etc/budgie/budgie.env` (`.env.example`). Every push to `main` d
 
 Authentik signs you in, like sparrow and crow. Caddy (hawk `AUTH=authentik`) checks the session and sends `X-Authentik-Username`, `X-Authentik-Groups` and `X-Budgie-Proxy-Secret`. Budgie trusts the headers only when the secret matches `BUDGIE_PROXY_SECRET` (`src/core/auth.ts`, `src/proxy.ts`).
 
-- Group `budgie-admin` is the owner: thumbs, History, adding and removing sources, and clicks count as reads.
+- Group `budgie-admin` is the owner: thumbs, Activity, adding and removing sources, and clicks count as reads.
 - Group `budgie-user` can read the pages. Other users get 403.
 - No sign-in: `/api/version`, `/healthz`, and the email's `/e` and `/re` links (hawk `AUTH_OPEN`). Those links count as the owner's reads. `/re` then opens `/read`, which needs sign-in.
 - The phone share sheet sends an Authentik app password (`docs/share-shortcut.md`).
@@ -39,7 +39,7 @@ Moving from the old password login (BUDGIE-21), in this order, so nobody is lock
 2. Make a secret (`openssl rand -base64 32`). Put it in `/etc/caddy/caddy.env` and `/etc/budgie/budgie.env` as `BUDGIE_PROXY_SECRET`.
 3. Ship the hawk PR (`AUTH=authentik`, `AUTH_OPEN` in `apps/budgie.env`), then `sudo hawk-update` and `sudo hawk setup budgie <checkout>`. The old budgie keeps working behind Authentik. Only the share sheet's old bearer token stops.
 4. Change the phone shortcut to the app password (`docs/share-shortcut.md`).
-5. Merge this change. Check `/`, `/sources` (Unsubscribe shows), thumbs, History, a `/e` link from an old email in a private window, and the share sheet.
+5. Merge this change. Check `/`, `/sources` (Unsubscribe shows), thumbs, Activity, a `/e` link from an old email in a private window, and the share sheet.
 6. Remove `APP_PASSWORD_HASH`, `SESSION_SECRET` and `API_TOKEN` from `/etc/budgie/budgie.env`.
 
 ## Commands
