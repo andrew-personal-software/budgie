@@ -2,6 +2,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
+import { unsubscribe } from "../posts";
 import { testDb } from "../testdb";
 import type { Adapter, FetchResult, RawItem } from "./base";
 import { PoliteClient } from "./http";
@@ -79,9 +80,15 @@ test("subscribe: idempotent, reactivates unless told not to, rejects non-http", 
   const s = await subscribe(t.db, "https://n.dev", client, [fake], NOW);
   expect(s).toMatchObject({ title: "Fake Blog", adapter: "fake", status: "active" });
   expect((await subscribe(t.db, "https://n.dev", client, [fake], NOW))?.id).toBe(s!.id);
-  await t.db`UPDATE sources SET status = 'unsubscribed' WHERE id = ${s!.id}`;
+  const later = new Date(NOW.getTime() + 60_000);
+  expect(await unsubscribe(t.db, s!.id, NOW)).toBe(true);
+  expect(await unsubscribe(t.db, s!.id, later)).toBe(true); // already removed: no second event
   expect((await subscribe(t.db, "https://n.dev", client, [fake], NOW, { reactivate: false }))?.status).toBe("unsubscribed");
-  expect((await subscribe(t.db, "https://n.dev", client, [fake], NOW))?.status).toBe("active");
+  expect((await subscribe(t.db, "https://n.dev", client, [fake], later))?.status).toBe("active");
+  expect((await subscribe(t.db, "https://n.dev", client, [fake], later))?.status).toBe("active"); // already active: no event
+  // The removal stays after the source comes back.
+  expect(await t.db`SELECT type, at FROM source_events WHERE source_id = ${s!.id} ORDER BY at, id`).toEqual([
+    { type: "added", at: NOW }, { type: "removed", at: NOW }, { type: "added", at: later }]);
   expect(await subscribe(t.db, "https://nothing.dev", client, [fake], NOW)).toBeNull();
   expect(await subscribe(t.db, "ftp://n.dev", client, [fake], NOW)).toBeNull();
   await expect(preview("https://n.dev", client, [fake], null, { include: "x" })).rejects.toThrow(/pinned adapter/);

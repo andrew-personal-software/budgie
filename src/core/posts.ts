@@ -73,7 +73,7 @@ export async function issuePosts(db: Db, issueId: number, secret: string): Promi
 }
 
 export type Read = {
-  url: string; title: string; source: string; author: string | null; length: string; readAt: Date; readerHref: string | null;
+  itemId: number; url: string; title: string; source: string; author: string | null; length: string; readAt: Date; readerHref: string | null;
   /** As `Post.imageUrl`. */
   imageUrl: string | null;
 };
@@ -97,7 +97,7 @@ export async function readHistory(db: Db): Promise<{ day: string; reads: Read[] 
     seen.add(`${day}:${r.id}`);
     if (!days.has(day)) days.set(day, []);
     days.get(day)!.push({
-      url: r.url, title: r.title, source: r.source ?? r.site_domain, author: r.author,
+      itemId: r.id, url: r.url, title: r.title, source: r.source ?? r.site_domain, author: r.author,
       length: lengthLabel(r as { kind: string; word_count: number; media: Media }), readAt: r.created_at,
       readerHref: r.readable ? readerPath(r.id) : null, imageUrl: previewUrl(r.media, r.icon),
     });
@@ -206,7 +206,10 @@ export function sourceErrors(s: SourceRow, due: Date, coverage: Coverage | undef
 export async function unsubscribe(db: Db, id: number, now: Date): Promise<boolean> {
   const [row] = await db`SELECT status FROM sources WHERE id = ${id}`;
   if (!row) return false;
-  if (row.status !== "unsubscribed") await db`UPDATE sources SET status = 'unsubscribed', unsubscribed_at = ${now} WHERE id = ${id}`;
+  if (row.status !== "unsubscribed") {
+    await db`WITH s AS (UPDATE sources SET status = 'unsubscribed', unsubscribed_at = ${now} WHERE id = ${id} RETURNING id)
+      INSERT INTO source_events (source_id, type, at) SELECT id, 'removed', ${now} FROM s`;
+  }
   return true;
 }
 

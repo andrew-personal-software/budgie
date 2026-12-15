@@ -24,8 +24,7 @@ export async function newsletterDays(db: Db, now: Date, secret: string, page: nu
   const all = (await db<{ day: string }[]>`
     SELECT day::text FROM (
       SELECT issue_date AS day FROM issues WHERE status = 'ok' AND issue_date <= ${lastLiveDate(now)}
-      UNION SELECT (created_at AT TIME ZONE ${ET})::date FROM sources WHERE created_at <= ${now}
-      UNION SELECT (unsubscribed_at AT TIME ZONE ${ET})::date FROM sources WHERE unsubscribed_at <= ${now}
+      UNION SELECT (at AT TIME ZONE ${ET})::date FROM source_events WHERE at <= ${now}
     ) d ORDER BY day DESC`).map((r) => r.day);
   const pages = Math.max(1, Math.ceil(all.length / perPage));
   const days = all.slice((page - 1) * perPage, page * perPage);
@@ -33,21 +32,27 @@ export async function newsletterDays(db: Db, now: Date, secret: string, page: nu
 
   const issues = await db<Issue[]>`SELECT id, issue_date::text AS issue_date, status, error FROM issues
     WHERE status = 'ok' AND issue_date = ANY(${days}::date[])`;
-  const events = await db<(SourceEvent & { day: string })[]>`
-    SELECT * FROM (
-      SELECT 'added' AS type, created_at AS at, id AS "sourceId", title, (created_at AT TIME ZONE ${ET})::date::text AS day FROM sources
-      UNION ALL
-      SELECT 'removed', unsubscribed_at, id, title, (unsubscribed_at AT TIME ZONE ${ET})::date::text FROM sources WHERE unsubscribed_at IS NOT NULL
-    ) e WHERE day = ANY(${days}::text[]) AND at <= ${now} ORDER BY at, "sourceId"`;
+  const events = await sourceEvents(db, now, days);
   const rows = await Promise.all(days.map(async (day) => {
     const issue = issues.find((i) => i.issue_date === day) ?? null;
-    return {
-      day, issue,
-      posts: issue ? await issuePosts(db, issue.id, secret) : [],
-      events: events.filter((e) => e.day === day).map(({ day: _, ...e }) => e),
-    };
+    return { day, issue, posts: issue ? await issuePosts(db, issue.id, secret) : [], events: events.get(day) ?? [] };
   }));
   return { rows, page, pages, total: all.length };
+}
+
+/** Sources added and removed up to `now`, by ET day, oldest first in each day. `days` limits it to those days. */
+export async function sourceEvents(db: Db, now: Date, days?: string[]): Promise<Map<string, SourceEvent[]>> {
+  const rows = await db<(SourceEvent & { day: string; id: number })[]>`
+    SELECT * FROM (
+      SELECT e.id, e.type, e.at, e.source_id AS "sourceId", s.title, (e.at AT TIME ZONE ${ET})::date::text AS day
+      FROM source_events e JOIN sources s ON s.id = e.source_id
+    ) e WHERE at <= ${now} ${days ? db`AND day = ANY(${days}::text[])` : db``} ORDER BY at, id`;
+  const out = new Map<string, SourceEvent[]>();
+  for (const { day, id: _, ...e } of rows) {
+    if (!out.has(day)) out.set(day, []);
+    out.get(day)!.push(e);
+  }
+  return out;
 }
 
 export type SourceInfo = {
