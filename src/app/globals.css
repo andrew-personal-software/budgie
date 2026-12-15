@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 @theme {
-  --color-paper: #eef2f5;
+  --color-paper: #ffffff;
   --color-ink: #1c2733;
   --color-muted: #5b6b7a;
   --color-rule: #d3dce3;
