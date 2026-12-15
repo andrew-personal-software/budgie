@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import type { SourceError } from "@/core/posts";
 import { ErrorList } from "./ErrorList";
@@ -48,10 +49,10 @@ export function SourceItem({ id, title, url, icon, meta, errors, owner, flagColu
         </button>
       )}
       <Preview src={icon} label={title} className={`${pic} row-span-2 row-start-1`} />
-      <a href={url} target="_blank" rel="noopener noreferrer"
+      <Link href={`/source/${id}`} title={url}
         className={`${main} row-start-1 text-[1.1rem] font-medium wrap-break-word no-underline underline-offset-[3px] hover:underline`}>
         {title}
-      </a>
+      </Link>
       <small className={`${main} row-start-2 wrap-break-word text-muted`}>{meta}</small>
       {owner && <Unsubscribe id={id} />}
       {open && (errors.length > 0 || refetching) && (
