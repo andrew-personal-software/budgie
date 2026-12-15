@@ -1,3 +1,4 @@
+import { decodeHTML } from "entities";
 import type { Db, Sql } from "../db";
 import type { Adapter, RawItem } from "./base";
 import { readerResult } from "../reader";
@@ -22,11 +23,31 @@ function canonical(raw: RawItem): string {
   return canonicalizeUrl(raw.url, link);
 }
 
+// Feeds often escape twice (or put entities in CDATA), so a title can still read `Slack&#8217;s` after XML parsing.
+const ENTITY = /&(#\d+|#x[\da-f]+|[a-z][a-z\d]*);/i;
+const plain = (s: string) => (ENTITY.test(s) ? decodeHTML(s) : s);
+
+/** Decodes entities left in titles and authors saved before `storeRawItem` decoded them. Returns how many items changed. */
+export async function decodeStoredTitles(db: Db): Promise<number> {
+  const rows = await db<{ id: number; title: string; author: string | null }[]>`
+    SELECT id, title, author FROM items WHERE title ~* ${ENTITY.source} OR author ~* ${ENTITY.source}`;
+  let changed = 0;
+  for (const r of rows) {
+    const title = plain(r.title);
+    const author = r.author && plain(r.author);
+    if (title === r.title && author === r.author) continue;
+    await db`UPDATE items SET title = ${title}, author = ${author}, dedup_key = ${dedupKey(title, author)} WHERE id = ${r.id}`;
+    changed++;
+  }
+  return changed;
+}
+
 /** Stores a raw post (or finds it by canonical URL, then by title + author) and links it to the source. */
 export async function storeRawItem(db: Db, sourceId: number, rawIn: RawItem, now: Date): Promise<{ id: number; created: boolean }> {
   // Postgres text rejects NUL, which scraped pages sometimes carry.
   const clean = (s: string) => s.replace(/\0/g, "");
-  const raw = { ...rawIn, url: clean(rawIn.url), title: clean(rawIn.title), text: clean(rawIn.text), html: rawIn.html && clean(rawIn.html), author: rawIn.author && clean(rawIn.author) };
+  const raw = { ...rawIn, url: clean(rawIn.url), title: plain(clean(rawIn.title)), text: clean(rawIn.text), html: rawIn.html && clean(rawIn.html),
+    author: rawIn.author && plain(clean(rawIn.author)) };
   const url = canonical(raw);
   const media = raw.image ? { ...(raw.media ?? {}), image_url: raw.image } : (raw.media ?? null);
   const key = dedupKey(raw.title, raw.author);
@@ -115,6 +136,7 @@ export function ingestExitCode(results: Map<number, number | string>): number {
 
 export async function ingestAll(db: Sql, client: PoliteClient, adapters: Map<string, Adapter>, now: Date): Promise<Map<number, number | string>> {
   const sources = await db<SourceRow[]>`SELECT id, title, adapter, config, state, input_url, icon_checked_at FROM sources WHERE status = 'active' ORDER BY id`;
+  await decodeStoredTitles(db);
   const results = new Map<number, number | string>();
   for (const s of sources) results.set(s.id, await ingestOrRecord(db, s, client, adapters, now));
   return results;

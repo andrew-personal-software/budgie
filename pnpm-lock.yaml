@@ -11,6 +11,9 @@ importers:
       '@mozilla/readability':
         specifier: ^0.6.0
         version: 0.6.0
+      entities:
+        specifier: ^7.0.1
+        version: 7.0.1
       fast-xml-parser:
         specifier: ^5.12.1
         version: 5.12.1

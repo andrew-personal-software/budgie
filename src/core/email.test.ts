@@ -6,7 +6,7 @@ import { testDb } from "./testdb";
 const BASE = "https://budgie.example.com";
 const issue: Issue = { id: 1, issue_date: "2026-10-27", status: "ok", error: null };
 const post = (i: number, o: Partial<Post> = {}): Post => ({
-  impressionId: i, href: `/c/tok${i}`, emailHref: `/e/tok${i}`, title: `Post ${i}`, source: "Blog", author: null,
+  impressionId: i, itemId: i, href: `/c/tok${i}`, emailHref: `/e/tok${i}`, title: `Post ${i}`, source: "Blog", author: null,
   length: "3 min", thumbnailUrl: null, imageUrl: null, thumb: null, isTeaser: false, readerHref: null, readerEmailHref: null, ...o,
 });
 

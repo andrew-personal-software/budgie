@@ -5,7 +5,8 @@ import { afterEach, beforeEach, expect, test } from "vitest";
 import { testDb } from "../testdb";
 import type { Adapter, FetchResult, RawItem } from "./base";
 import { PoliteClient } from "./http";
-import { ingestAll, ingestSources, REINGEST_CONCURRENCY, storeRawItem } from "./pipeline";
+import { decodeStoredTitles, ingestAll, ingestSources, REINGEST_CONCURRENCY, storeRawItem } from "./pipeline";
+import { dedupKey } from "./urls";
 import { preview, seedFromYaml, subscribe } from "./sources";
 
 const NOW = new Date("2026-10-27T10:30:00Z");
@@ -107,6 +108,25 @@ test("store strips NUL characters", async () => {
   const { id } = await storeRawItem(t.db, 1, raw("https://a.dev/nul", { title: "T\u0000", text: "a\u0000 b", author: "J\u0000" }), NOW);
   const [item] = await t.db`SELECT title, text, author FROM items WHERE id = ${id}`;
   expect(item).toEqual({ title: "T", text: "a b", author: "J" });
+});
+
+test("store decodes HTML entities in titles and authors", async () => {
+  const { id } = await storeRawItem(t.db, 1, raw("https://a.dev/ent", { title: "Against &#8220;Handover&#8217;&#8221; &amp; more", author: "Ana &amp; Bo" }), NOW);
+  const [item] = await t.db`SELECT title, author, dedup_key FROM items WHERE id = ${id}`;
+  expect(item).toEqual({ title: "Against \u201cHandover\u2019\u201d & more", author: "Ana & Bo", dedup_key: dedupKey("Against \u201cHandover\u2019\u201d & more", "Ana & Bo") });
+});
+
+test("decodeStoredTitles fixes rows saved before decoding, and leaves the rest", async () => {
+  await t.db`INSERT INTO items (id, canonical_url, url, title, author, site_domain, first_seen_at, dedup_key) VALUES
+    (901, 'e1', 'https://a.dev/e1', 'Slack&#8217;s EMR', 'Jo &amp; Al', 'a.dev', now(), 'slack8217s emr|jo amp al'),
+    (902, 'e2', 'https://a.dev/e2', 'AT&T news', null, 'a.dev', now(), null)`;
+  expect(await decodeStoredTitles(t.db)).toBe(1);
+  const rows = await t.db`SELECT id, title, author, dedup_key FROM items WHERE id IN (901, 902) ORDER BY id`;
+  expect(rows).toEqual([
+    { id: 901, title: "Slack\u2019s EMR", author: "Jo & Al", dedup_key: dedupKey("Slack\u2019s EMR", "Jo & Al") },
+    { id: 902, title: "AT&T news", author: null, dedup_key: null },
+  ]);
+  expect(await decodeStoredTitles(t.db)).toBe(0);
 });
 
 test("store: content_html is sanitized, write-once, fills NULLs", async () => {
