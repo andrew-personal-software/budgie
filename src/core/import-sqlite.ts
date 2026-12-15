@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import type { Sql } from "./db";
+import { BACKFILL_SOURCE_EVENTS, type Sql } from "./db";
 
 type Kind = "time" | "bool" | "json" | "jsonOrNull" | "vector";
 type Table = { name: string; cols: string[]; kinds?: Record<string, Kind>; identity?: boolean };
@@ -65,6 +65,7 @@ export async function importSqlite(file: string, db: Sql): Promise<Count[]> {
         }
       }
       if (counts.some((c) => c.sqlite !== c.postgres)) throw new Error(`row counts differ: ${JSON.stringify(counts)}`);
+      await t.unsafe(BACKFILL_SOURCE_EVENTS);
       return counts;
     })) as Count[];
   } finally {

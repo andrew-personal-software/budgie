@@ -36,13 +36,18 @@ export async function subscribe(db: Sql, url: string, client: PoliteClient, adap
   if (found && o.reactivate === false && found.status === "unsubscribed") return found;
   if (found) {
     // Picks up an edited rule on re-seed.
-    const [s] = await db<Subscribed[]>`UPDATE sources SET status = 'active', unsubscribed_at = NULL, config = ${db.json(cfg.config as never)},
-      title = ${o.title || found.title} WHERE id = ${found.id} RETURNING id, title, adapter, status`;
+    const back = found.status === "unsubscribed";
+    const [s] = await db<Subscribed[]>`WITH s AS (UPDATE sources SET status = 'active', unsubscribed_at = NULL, config = ${db.json(cfg.config as never)},
+        title = ${o.title || found.title} WHERE id = ${found.id} RETURNING id, title, adapter, status),
+      e AS (INSERT INTO source_events (source_id, type, at) SELECT id, 'added', ${now} FROM s WHERE ${back})
+      SELECT * FROM s`;
     return s;
   }
-  const [s] = await db<Subscribed[]>`INSERT INTO sources (adapter, input_url, config_key, config, title, site_domain, state, status, created_at)
-    VALUES (${cfg.adapter}, ${url.trim()}, ${cfg.configKey}, ${db.json(cfg.config as never)}, ${o.title || cfg.title}, ${cfg.siteDomain}, '{}', 'active', ${now})
-    RETURNING id, title, adapter, status`;
+  const [s] = await db<Subscribed[]>`WITH s AS (INSERT INTO sources (adapter, input_url, config_key, config, title, site_domain, state, status, created_at)
+      VALUES (${cfg.adapter}, ${url.trim()}, ${cfg.configKey}, ${db.json(cfg.config as never)}, ${o.title || cfg.title}, ${cfg.siteDomain}, '{}', 'active', ${now})
+      RETURNING id, title, adapter, status),
+    e AS (INSERT INTO source_events (source_id, type, at) SELECT id, 'added', ${now} FROM s)
+    SELECT * FROM s`;
   return s;
 }
 

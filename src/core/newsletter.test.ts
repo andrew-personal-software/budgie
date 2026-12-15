@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { newsletterDays, pageParam, sourceArticles } from "./newsletter";
+import { BACKFILL_SOURCE_EVENTS } from "./db";
 import { testDb } from "./testdb";
 
 let t: Awaited<ReturnType<typeof testDb>>;
@@ -10,6 +11,7 @@ beforeAll(async () => {
     (1, 'rss', 'https://a.dev/feed', 'a', 'A', 'a.dev', 'active', '2026-12-10T15:00:00Z', NULL),
     (2, 'rss', 'https://b.dev/feed', 'b', 'B', 'b.dev', 'unsubscribed', '2026-12-10T16:00:00Z', '2026-12-14T03:00:00Z'),
     (3, 'rss', 'https://c.dev/feed', 'c', 'C', 'c.dev', 'active', '2026-12-16T15:00:00Z', NULL)`;
+  await t.db.unsafe(BACKFILL_SOURCE_EVENTS);
   await t.db`INSERT INTO items (id, canonical_url, url, title, site_domain, first_seen_at, published_at, kind, content_html) VALUES
     (1, 'p1', 'https://a.dev/1', 'Old', 'a.dev', '2026-12-11T00:00:00Z', '2026-12-01T00:00:00Z', 'article', NULL),
     (2, 'p2', 'https://a.dev/2', 'New', 'a.dev', '2026-12-11T00:00:00Z', NULL, 'article', '<p>x</p>')`;
@@ -47,4 +49,11 @@ test("source page: any source, its articles newest first, with reader links", as
   expect((await sourceArticles(t.db, 2, 1))?.source.status).toBe("unsubscribed");
   expect(await sourceArticles(t.db, 99, 1)).toBeNull();
   expect((await sourceArticles(t.db, 1, 2, 1))?.articles).toMatchObject({ page: 2, pages: 2, total: 2 });
+});
+
+test("newsletter: a removal stays on its day after the source is added back", async () => {
+  await t.db`INSERT INTO source_events (source_id, type, at) VALUES (2, 'added', '2026-12-15T15:00:00Z')`;
+  const { rows } = await newsletterDays(t.db, now, "secret", 1);
+  expect(rows.map((r) => [r.day, r.events.map((e) => e.type)])).toEqual([
+    ["2026-12-15", ["added"]], ["2026-12-13", ["removed"]], ["2026-12-11", []], ["2026-12-10", ["added", "added"]]]);
 });
