@@ -3,6 +3,7 @@ import type { Adapter, RawItem } from "./base";
 import { readerResult } from "../reader";
 import { wordCount } from "./extract";
 import type { PoliteClient } from "./http";
+import { findIcon } from "./icon";
 import { canonicalizeUrl, dedupKey, domainOf } from "./urls";
 
 const ERROR_MAX = 500;
@@ -27,6 +28,7 @@ export async function storeRawItem(db: Db, sourceId: number, rawIn: RawItem, now
   const clean = (s: string) => s.replace(/\0/g, "");
   const raw = { ...rawIn, url: clean(rawIn.url), title: clean(rawIn.title), text: clean(rawIn.text), html: rawIn.html && clean(rawIn.html), author: rawIn.author && clean(rawIn.author) };
   const url = canonical(raw);
+  const media = raw.image ? { ...(raw.media ?? {}), image_url: raw.image } : (raw.media ?? null);
   const key = dedupKey(raw.title, raw.author);
   let [item] = await db<{ id: number }[]>`SELECT id FROM items WHERE canonical_url = ${url}`;
   if (!item && key) [item] = await db<{ id: number }[]>`SELECT id FROM items WHERE dedup_key = ${key} ORDER BY id LIMIT 1`;
@@ -39,7 +41,7 @@ export async function storeRawItem(db: Db, sourceId: number, rawIn: RawItem, now
       (canonical_url, url, title, author, site_domain, published_at, first_seen_at, text, word_count, dedup_key, is_teaser, kind, media,
         content_html, html_checked_at, html_reason)
       VALUES (${url}, ${raw.url}, ${raw.title}, ${raw.author}, ${domainOf(url)}, ${published}, ${now}, ${raw.text}, ${wordCount(raw.text)},
-        ${key}, ${raw.isTeaser ?? false}, ${raw.kind ?? "article"}, ${raw.media ? db.json(raw.media) : null}, ${html}, ${now}, ${reason})
+        ${key}, ${raw.isTeaser ?? false}, ${raw.kind ?? "article"}, ${media ? db.json(media as never) : null}, ${html}, ${now}, ${reason})
       RETURNING id`;
   } else if (html) {
     // content_html is write-once: a later sighting only fills a NULL.
@@ -50,20 +52,43 @@ export async function storeRawItem(db: Db, sourceId: number, rawIn: RawItem, now
   return { id: item.id, created };
 }
 
-type SourceRow = { id: number; title: string; adapter: string; config: Record<string, unknown>; state: Record<string, unknown> };
+type SourceRow = {
+  id: number; title: string; adapter: string; config: Record<string, unknown>; state: Record<string, unknown>;
+  input_url?: string; icon_checked_at?: Date | null;
+};
+
+const ICON_MAX_AGE_MS = 30 * 86400_000;
+
+/** Saves the feed's logo, or looks up the site icon when it never did or did over 30 days ago. Never throws. */
+async function refreshIcon(db: Sql, s: SourceRow, client: PoliteClient, now: Date, feedIcon?: string): Promise<void> {
+  if (feedIcon) {
+    await db`UPDATE sources SET icon_url = ${feedIcon}, icon_checked_at = ${now} WHERE id = ${s.id}`;
+    return;
+  }
+  if (!s.input_url || (s.icon_checked_at && now.getTime() - s.icon_checked_at.getTime() < ICON_MAX_AGE_MS)) return;
+  try {
+    const icon = await findIcon(s.input_url, client);
+    // A failed lookup keeps the icon it had; a broken icon shows the letter tile anyway.
+    await db`UPDATE sources SET icon_url = coalesce(${icon}, icon_url), icon_checked_at = ${now} WHERE id = ${s.id}`;
+  } catch (e) {
+    console.warn(`source ${s.id} icon lookup failed: ${e instanceof Error ? e.message : e}`);
+  }
+}
 
 /** Fetches one source and stores what it found, in one transaction. Returns the number of new items. */
 export async function ingestSource(db: Sql, source: SourceRow, client: PoliteClient, adapters: Map<string, Adapter>, now: Date): Promise<number> {
   const adapter = adapters.get(source.adapter);
   if (!adapter) throw new Error(`no adapter named ${source.adapter}`);
   const result = await adapter.fetch(source.config, source.state ?? {}, client);
-  return (await db.begin(async (t) => {
+  const fresh = (await db.begin(async (t) => {
     let fresh = 0;
     for (const raw of result.items) fresh += (await storeRawItem(t, source.id, raw, now)).created ? 1 : 0;
     await t`UPDATE sources SET state = ${t.json(result.state as never)}, last_fetched_at = ${now}, last_success_at = ${now}, last_error = NULL
       WHERE id = ${source.id}`;
     return fresh;
   })) as number;
+  await refreshIcon(db, source, client, now, result.icon);
+  return fresh;
 }
 
 /** New items, or the error (also saved on the source). Never throws. */
@@ -89,7 +114,7 @@ export function ingestExitCode(results: Map<number, number | string>): number {
 }
 
 export async function ingestAll(db: Sql, client: PoliteClient, adapters: Map<string, Adapter>, now: Date): Promise<Map<number, number | string>> {
-  const sources = await db<SourceRow[]>`SELECT id, title, adapter, config, state FROM sources WHERE status = 'active' ORDER BY id`;
+  const sources = await db<SourceRow[]>`SELECT id, title, adapter, config, state, input_url, icon_checked_at FROM sources WHERE status = 'active' ORDER BY id`;
   const results = new Map<number, number | string>();
   for (const s of sources) results.set(s.id, await ingestOrRecord(db, s, client, adapters, now));
   return results;
@@ -101,7 +126,7 @@ export const REINGEST_CONCURRENCY = 4;
 /** Ingests the given sources now (the sources page's re-ingest), several at once. Unknown and unsubscribed ids are skipped. */
 export async function ingestSources(db: Sql, client: PoliteClient, adapters: Map<string, Adapter>, now: Date, ids: number[]) {
   if (!ids.length) return [];
-  const sources = await db<SourceRow[]>`SELECT id, title, adapter, config, state FROM sources
+  const sources = await db<SourceRow[]>`SELECT id, title, adapter, config, state, input_url, icon_checked_at FROM sources
     WHERE status = 'active' AND id = ANY(${ids}::int[]) ORDER BY id`;
   const out: { id: number; title: string; result: number | string }[] = new Array(sources.length);
   let next = 0;

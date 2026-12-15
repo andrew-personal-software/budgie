@@ -15,5 +15,5 @@ test("migrate creates every table", async () => {
   const [col] = await t.db`SELECT udt_name FROM information_schema.columns
     WHERE table_schema = ${t.schema} AND table_name = 'embeddings' AND column_name = 'vector'`;
   expect(col.udt_name).toBe("vector");
-  expect(await migrate(t.db)).toEqual({ from: 4, to: 4 });
+  expect(await migrate(t.db)).toEqual({ from: 5, to: 5 });
 });

@@ -17,6 +17,8 @@ export type RawItem = {
   isTeaser?: boolean;
   kind?: "article" | "video";
   media?: Media;
+  /** A preview picture (absolute URL), saved as `media.image_url`. */
+  image?: string | null;
 };
 
 // `config` and `state` are stored as JSON on the source row, in the Python app's key names.
@@ -29,7 +31,12 @@ export type SourceConfig = {
   previewTitles: string[];
 };
 
-export type FetchResult = { items: RawItem[]; state: Record<string, unknown> };
+export type FetchResult = {
+  items: RawItem[];
+  state: Record<string, unknown>;
+  /** The source's own logo (absolute), when the feed names one; then no homepage lookup is needed. */
+  icon?: string;
+};
 export type Options = Record<string, unknown>;
 
 export interface Adapter {

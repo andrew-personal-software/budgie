@@ -93,7 +93,7 @@ test("source errors: one shape for ingest and reader (time, type, message, detai
   const due = new Date("2026-12-14T23:00:00Z"); // the 18:00 ET run
   const src = (o: Partial<SourceRow> = {}): SourceRow => ({
     id: 1, title: "A", input_url: "https://a.dev/blog", site_domain: "a.dev", adapter: "rss",
-    last_fetched_at: due, last_success_at: due, last_error: null, has_posts: true, ...o,
+    last_fetched_at: due, last_success_at: due, last_error: null, icon_url: null, has_posts: true, ...o,
   });
   const full = { readable: 20, checked: 20, failing: [] };
   expect(sourceErrors(src(), due, full)).toEqual([]);
@@ -126,4 +126,27 @@ test("source errors: one shape for ingest and reader (time, type, message, detai
   expect(sourceErrors(src({ adapter: "youtube" }), due, undefined)).toEqual([]); // videos never open in the reader
   // Ingest first, then reader.
   expect(sourceErrors(src({ last_error: "x" }), due, { readable: 19, checked: 20, failing: [failing[0]] }).map((e) => e.type)).toEqual(["ingest", "reader"]);
+});
+
+test("post preview image: video thumbnail, then article image, then source icon, else null", async () => {
+  const d = await testDb();
+  try {
+    await d.db`INSERT INTO sources (id, adapter, input_url, config_key, title, site_domain, created_at, icon_url) VALUES
+      (1, 'rss', 'https://a.dev', 'a', 'A', 'a.dev', now(), 'https://a.dev/icon.png'),
+      (2, 'rss', 'https://b.dev', 'b', 'B', 'b.dev', now(), NULL)`;
+    await d.db`INSERT INTO items (id, canonical_url, url, title, site_domain, first_seen_at, media) VALUES
+      (1, '1', 'https://a.dev/1', 'V', 'a.dev', now(), ${d.db.json({ thumbnail_url: "https://yt/t.jpg", image_url: "https://a.dev/x.png" })}),
+      (2, '2', 'https://a.dev/2', 'I', 'a.dev', now(), ${d.db.json({ image_url: "https://a.dev/x.png" })}),
+      (3, '3', 'https://a.dev/3', 'S', 'a.dev', now(), NULL),
+      (4, '4', 'https://b.dev/4', 'N', 'b.dev', now(), NULL)`;
+    await d.db`INSERT INTO item_sources (item_id, source_id, seen_at, raw_url) VALUES
+      (1, 1, now(), 'x'), (2, 1, now(), 'x'), (3, 1, now(), 'x'), (4, 2, now(), 'x')`;
+    await d.db`INSERT INTO issues (id, issue_date, built_at, status) VALUES (1, '2026-12-01', now(), 'ok')`;
+    await d.db`INSERT INTO impressions (issue_id, item_id, slot, score) VALUES (1, 1, 1, 0), (1, 2, 2, 0), (1, 3, 3, 0), (1, 4, 4, 0)`;
+    const posts = await issuePosts(d.db, 1, "secret");
+    expect(posts.map((p) => p.imageUrl)).toEqual(["https://yt/t.jpg", "https://a.dev/x.png", "https://a.dev/icon.png", null]);
+    expect(posts[1].thumbnailUrl).toBeNull();
+  } finally {
+    await d.drop();
+  }
 });

@@ -5,7 +5,7 @@ import type { SourceError } from "@/core/posts";
 import { Reingest } from "./Reingest";
 import { SourceItem } from "./SourceItem";
 
-export type SourceRowView = { id: number; title: string; url: string; meta: string; errors: SourceError[] };
+export type SourceRowView = { id: number; title: string; url: string; icon: string | null; meta: string; errors: SourceError[] };
 
 /**
  * The sources list and its "Refetch stale sources" bar. While a refetch runs, the fetch errors it is retrying are hidden;
@@ -33,7 +33,7 @@ export function SourceList({ rows, owner }: { rows: SourceRowView[]; owner: bool
           const hidden = refetching === "all" || refetching === r.id;
           const stale = r.errors.some((e) => e.type === "ingest");
           return (
-            <SourceItem key={r.id} id={r.id} title={r.title} url={r.url} meta={r.meta} owner={owner} flagColumn={flagColumn}
+            <SourceItem key={r.id} id={r.id} title={r.title} url={r.url} icon={r.icon} meta={r.meta} owner={owner} flagColumn={flagColumn}
               errors={hidden && stale ? r.errors.filter((e) => e.type !== "ingest") : r.errors}
               refetchable={stale} refetching={hidden && stale}
               onRefetch={(busy) => setRefetching(busy ? r.id : null)} />

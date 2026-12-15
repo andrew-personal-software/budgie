@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { extractPage, looksLikeTeaser, parseDatetime, wordCount } from "./extract";
+import { extractPage, firstImage, looksLikeTeaser, parseDatetime, wordCount } from "./extract";
 import { fixture } from "./fakeweb";
 import { canonicalizeUrl, dedupKey } from "./urls";
 
@@ -81,4 +81,25 @@ test("html: Readability's article, or null when it finds none", () => {
   expect(extractPage(nav, "https://a.dev/p").text).toBe("Home");
   expect(extractPage(nav, "https://a.dev/p").htmlReason).toBe("no article found");
   expect(extractPage(html("article.html"), "https://summary.example.com/posts/article").htmlReason).toBeNull();
+});
+
+test("page image: og:image, then twitter:image, resolved; non-http is null", () => {
+  const page = (head: string) => extractPage(`<html><head>${head}</head><body><p>Hi.</p></body></html>`, "https://x.com/p/");
+  expect(page('<meta property="og:image" content="/a.png">').image).toBe("https://x.com/a.png");
+  expect(page('<meta name="twitter:image" content="https://cdn.x.com/b.jpg">').image).toBe("https://cdn.x.com/b.jpg");
+  expect(page('<meta property="og:image" content="data:image/png;base64,AA">').image).toBeNull();
+  expect(page("").image).toBeNull();
+});
+
+test("first image in HTML, resolved", () => {
+  expect(firstImage('<p><img src="b.jpg"></p>', "https://x.com/p/")).toBe("https://x.com/p/b.jpg");
+  expect(firstImage("<p>none</p>", "https://x.com/p/")).toBeNull();
+  expect(firstImage(null, "https://x.com/p/")).toBeNull();
+});
+
+test("first image skips tracking pixels", () => {
+  const pixel = '<img src="https://medium.com/_/stat?event=post.clientViewed" width="1" height="1">';
+  expect(firstImage(`<p>Text</p>${pixel}`, "https://x.com/")).toBeNull();
+  expect(firstImage('<img src="https://pixel.wp.com/b.gif?v=1"><img src="/real.png">', "https://x.com/")).toBe("https://x.com/real.png");
+  expect(firstImage(`${pixel}<img src="/real.png" width="600">`, "https://x.com/")).toBe("https://x.com/real.png");
 });

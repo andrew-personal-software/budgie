@@ -113,3 +113,33 @@ test("fetch: why a summary entry has no reader HTML", async () => {
   const got = Object.fromEntries((await new RssAdapter().fetch({ feed_url: url }, {}, web.client())).items.map((i) => [i.title, i.htmlReason]));
   expect(got).toEqual({ "Entry 1": "HTTP 404", "Entry 2": "no article found" });
 });
+
+test("fetch: the feed's own logo is the source icon, kept across a 304", async () => {
+  const url = "https://gen.example.com/feed";
+  const withImage = (image: string) => rss(entries(1)).replace("<channel>", `<channel>${image}`);
+  const a = new RssAdapter();
+  const got = await a.fetch({ feed_url: url }, {}, new FakeWeb({ [url]: withImage("<image><url>/logo.png</url><width>144</width></image>") }).client());
+  expect(got.icon).toBe("https://gen.example.com/logo.png");
+  const r304 = await a.fetch({ feed_url: url }, got.state, new FakeWeb({ [url]: { status: 304 } }).client());
+  expect(r304.icon).toBe("https://gen.example.com/logo.png");
+  // A declared small logo (WordPress's 32px site icon) is no better than a favicon.
+  const small = await a.fetch({ feed_url: url }, {}, new FakeWeb({ [url]: withImage("<image><url>https://gen.example.com/i-32x32.png</url><width>32</width></image>") }).client());
+  expect(small.icon).toBeUndefined();
+  const none = await a.fetch({ feed_url: url }, {}, new FakeWeb({ [url]: rss(entries(1)) }).client());
+  expect(none.icon).toBeUndefined();
+});
+
+test("fetch: an Atom feed's logo, then icon", async () => {
+  const url = "https://gen.example.com/atom";
+  const atom = (head: string) => `<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><title>G</title>${head}
+    <entry><id>a1</id><title>A</title><link href="https://gen.example.com/a1"/><content>${"word ".repeat(250)}</content></entry></feed>`;
+  const a = new RssAdapter();
+  expect((await a.fetch({ feed_url: url }, {}, new FakeWeb({ [url]: atom("<icon>/i.png</icon><logo>/l.png</logo>") }).client())).icon).toBe("https://gen.example.com/l.png");
+  expect((await a.fetch({ feed_url: url }, {}, new FakeWeb({ [url]: atom("<icon>/i.png</icon>") }).client())).icon).toBe("https://gen.example.com/i.png");
+});
+
+test("fetch: Medium's shared feed logo is not a source icon", async () => {
+  const url = "https://gen.example.com/feed";
+  const feed = rss(entries(1)).replace("<channel>", "<channel><image><url>https://cdn-images-1.medium.com/proxy/1*TGH72Nnw24QL3iV9IOm4VA.png</url></image>");
+  expect((await new RssAdapter().fetch({ feed_url: url }, {}, new FakeWeb({ [url]: feed }).client())).icon).toBeUndefined();
+});

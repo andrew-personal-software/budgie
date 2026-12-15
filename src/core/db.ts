@@ -105,6 +105,11 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE sources ADD COLUMN last_success_at timestamptz;
   UPDATE sources SET last_success_at = last_fetched_at WHERE last_error IS NULL;
   `,
+  // 5: the site icon shown beside a source and as a post's fallback preview. icon_checked_at is NULL until ingest looked.
+  `
+  ALTER TABLE sources ADD COLUMN icon_url text;
+  ALTER TABLE sources ADD COLUMN icon_checked_at timestamptz;
+  `,
 ];
 
 // Local dev and tests use the container from scripts/dev.sh. Deploys set DATABASE_URL.

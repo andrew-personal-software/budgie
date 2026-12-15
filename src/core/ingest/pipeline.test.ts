@@ -10,6 +10,9 @@ import { preview, seedFromYaml, subscribe } from "./sources";
 
 const NOW = new Date("2026-10-27T10:30:00Z");
 const client = new PoliteClient({ fetch: (async () => new Response("", { status: 404 })) as typeof fetch });
+// A 64px PNG header: enough for the icon lookup to measure it.
+const iconPng = () => new Response(new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 64, 0, 0, 0, 64]),
+  { headers: { "content-type": "image/png" } });
 const raw = (url: string, o: Partial<RawItem> = {}): RawItem => ({ url, title: "A Post", author: null, publishedAt: null, text: "word ".repeat(300), html: null, ...o });
 
 /** discover() knows the URLs in `known`; fetch() returns items[config.url], or throws the error stored there. */
@@ -193,4 +196,69 @@ test("last_success_at moves only when a fetch works", async () => {
     { id: 1, last_success_at: NOW, last_fetched_at: later },
     { id: 2, last_success_at: null, last_fetched_at: NOW },
   ]);
+});
+
+test("store: the item image goes in media.image_url, next to other media", async () => {
+  const a = await storeRawItem(t.db, 1, raw("https://a.dev/img", { image: "https://a.dev/a.png" }), NOW);
+  const b = await storeRawItem(t.db, 1, raw("https://youtube.com/watch?v=y", { kind: "video", media: { video_id: "y" }, image: "https://a.dev/b.png" }), NOW);
+  const c = await storeRawItem(t.db, 1, raw("https://a.dev/none"), NOW);
+  const media = async (id: number) => (await t.db`SELECT media FROM items WHERE id = ${id}`)[0].media;
+  expect(await media(a.id)).toEqual({ image_url: "https://a.dev/a.png" });
+  expect(await media(b.id)).toEqual({ video_id: "y", image_url: "https://a.dev/b.png" });
+  expect(await media(c.id)).toBeNull();
+});
+
+test("ingest saves the source icon, and looks again only after 30 days", async () => {
+  const fake = new FakeAdapter(["https://a.dev"], { "https://a.dev": [] });
+  const adapters = new Map([["fake", fake as Adapter]]);
+  const homepages: string[] = [];
+  const web = new PoliteClient({ sleep: async () => {}, fetch: (async (input: string | URL | Request) => {
+    const u = String(input);
+    if (u === "https://a.dev/") homepages.push(u);
+    if (u === "https://a.dev/i.png") return iconPng();
+    return u === "https://a.dev/" ? new Response('<link rel="icon" href="/i.png">') : new Response("", { status: 404 });
+  }) as typeof fetch });
+  await subscribe(t.db, "https://a.dev", web, [fake], NOW);
+  await ingestAll(t.db, web, adapters, NOW);
+  const [s] = await t.db`SELECT icon_url, icon_checked_at FROM sources WHERE id = 4`;
+  expect(s).toEqual({ icon_url: "https://a.dev/i.png", icon_checked_at: NOW });
+  await ingestAll(t.db, web, adapters, new Date(NOW.getTime() + 29 * 86400_000));
+  expect(homepages).toHaveLength(1);
+  await ingestAll(t.db, web, adapters, new Date(NOW.getTime() + 31 * 86400_000));
+  expect(homepages).toHaveLength(2);
+});
+
+test("a failed icon recheck keeps the old icon", async () => {
+  const fake = new FakeAdapter(["https://a.dev"], { "https://a.dev": [] });
+  const adapters = new Map([["fake", fake as Adapter]]);
+  let up = true;
+  const web = new PoliteClient({ sleep: async () => {}, fetch: (async (input: string | URL | Request) =>
+    String(input) === "https://a.dev/i.png" ? iconPng()
+      : String(input) === "https://a.dev/" && up ? new Response('<link rel="icon" href="/i.png">') : new Response("", { status: 503 })) as typeof fetch });
+  await subscribe(t.db, "https://a.dev", web, [fake], NOW);
+  await ingestAll(t.db, web, adapters, NOW);
+  up = false;
+  const later = new Date(NOW.getTime() + 31 * 86400_000);
+  await ingestAll(t.db, web, adapters, later);
+  const [s] = await t.db`SELECT icon_url, icon_checked_at FROM sources WHERE id = 4`;
+  expect(s).toEqual({ icon_url: "https://a.dev/i.png", icon_checked_at: later });
+});
+
+test("a feed's logo is saved as the icon without a homepage lookup", async () => {
+  class LogoAdapter extends FakeAdapter {
+    async fetch(config: Record<string, unknown>, state: Record<string, unknown>): Promise<FetchResult> {
+      return { ...(await super.fetch(config, state)), icon: "https://a.dev/logo.png" };
+    }
+  }
+  const fake = new LogoAdapter(["https://a.dev"], { "https://a.dev": [] });
+  const requests: string[] = [];
+  const web = new PoliteClient({ sleep: async () => {}, fetch: (async (input: string | URL | Request) => {
+    requests.push(String(input));
+    return new Response("", { status: 404 });
+  }) as typeof fetch });
+  await subscribe(t.db, "https://a.dev", web, [fake], NOW);
+  await ingestAll(t.db, web, new Map([["fake", fake as Adapter]]), NOW);
+  const [s] = await t.db`SELECT icon_url, icon_checked_at FROM sources WHERE id = 4`;
+  expect(s).toEqual({ icon_url: "https://a.dev/logo.png", icon_checked_at: NOW });
+  expect(requests).not.toContain("https://a.dev/");
 });

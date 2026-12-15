@@ -20,6 +20,8 @@ export type Extracted = {
   htmlReason: string | null;
   canonicalLink: string | null;
   isTeaser: boolean;
+  /** The page's share picture (`og:image`, `twitter:image`), absolute; null without one. */
+  image: string | null;
 };
 
 export const wordCount = (text: string) => text.split(/\s+/).filter(Boolean).length;
@@ -114,6 +116,33 @@ function shownDate(doc: Document, url: string): Date | null {
 const meta = (doc: Document, name: string) =>
   doc.querySelector(`meta[property="${name}"],meta[name="${name}"],meta[itemprop="${name}"]`)?.getAttribute("content")?.trim() || null;
 
+/** `value` resolved against `base`, only when it is an http(s) URL. */
+export function absoluteHttpUrl(value: string | null | undefined, base: string): string | null {
+  if (!value?.trim()) return null;
+  try {
+    const u = new URL(value.trim(), base);
+    return u.protocol === "http:" || u.protocol === "https:" ? u.href : null;
+  } catch {
+    return null;
+  }
+}
+
+// Feed tracking pixels: Medium, WordPress.com, FeedBurner.
+const PIXEL = /\/_\/stat\?|pixel\.wp\.com|feedburner\.com\/~r\/|\/~ff\//;
+const tiny = (v: string | null) => v !== null && Number(v) <= 1;
+
+/** The first real `<img>` in an HTML fragment (no tracking pixels), absolute; null without one. */
+export function firstImage(html: string | null, base: string): string | null {
+  if (!html) return null;
+  for (const img of parseDocument(html).querySelectorAll("img[src]")) {
+    const src = img.getAttribute("src")!;
+    if (PIXEL.test(src) || tiny(img.getAttribute("width")) || tiny(img.getAttribute("height"))) continue;
+    const url = absoluteHttpUrl(src, base);
+    if (url) return url;
+  }
+  return null;
+}
+
 /** Title, author, date, main text and canonical link of an article page. Never guesses a date. */
 export function extractPage(html: string, url: string): Extracted {
   const doc = parseDocument(html);
@@ -134,7 +163,8 @@ export function extractPage(html: string, url: string): Extracted {
   if (!published) published = parseDatetime(article?.publishedTime) ?? shownDate(doc, url);
   const author = ldAuthor(ld) || (metaAuthor && !/^https?:/.test(metaAuthor) ? cleanAuthors([metaAuthor]) : null) || cleanAuthors([article?.byline ?? ""]);
   const readable = !!article?.content && isProbablyReaderable(doc as unknown as Document);
-  return { title, author, publishedAt: published, text, html: readable ? (article?.content ?? null) : null, htmlReason: readable ? null : "no article found", canonicalLink, isTeaser: looksLikeTeaser(html, text) };
+  return { title, author, publishedAt: published, text, html: readable ? (article?.content ?? null) : null, htmlReason: readable ? null : "no article found", canonicalLink, isTeaser: looksLikeTeaser(html, text),
+    image: absoluteHttpUrl(meta(doc, "og:image") || meta(doc, "og:image:url") || meta(doc, "twitter:image"), url) };
 }
 
 export async function fetchAndExtract(url: string, client: PoliteClient): Promise<[string, Extracted]> {
