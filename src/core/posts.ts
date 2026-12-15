@@ -26,6 +26,9 @@ export type Post = {
   readerEmailHref: string | null;
 };
 
+/** The square preview: video thumbnail, the article's image, then the source icon; null for a letter tile. */
+const previewUrl = (media: Media, icon: string | null): string | null => media?.thumbnail_url ?? media?.image_url ?? icon ?? null;
+
 /** The latest ok issue that has gone live (07:00 ET on its date). */
 export async function visibleIssue(db: Db, now: Date): Promise<Issue | null> {
   const [row] = await db<Issue[]>`SELECT id, issue_date::text AS issue_date, status, error FROM issues
@@ -58,7 +61,7 @@ export async function issuePosts(db: Db, issueId: number, secret: string): Promi
     author: r.author,
     length: lengthLabel(r as { kind: string; word_count: number; media: Media }),
     thumbnailUrl: r.media?.thumbnail_url ?? null,
-    imageUrl: r.media?.thumbnail_url ?? r.media?.image_url ?? r.icon ?? null,
+    imageUrl: previewUrl(r.media, r.icon),
     thumb: thumbs.get(r.item_id) ?? null,
     isTeaser: r.is_teaser,
     readerHref: r.readable ? `/r/${signReaderLink(r.impression_id, secret)}` : null,
@@ -66,15 +69,22 @@ export async function issuePosts(db: Db, issueId: number, secret: string): Promi
   }));
 }
 
-export type Read = { url: string; title: string; source: string; author: string | null; length: string; readAt: Date; readerHref: string | null };
+export type Read = {
+  url: string; title: string; source: string; author: string | null; length: string; readAt: Date; readerHref: string | null;
+  /** As `Post.imageUrl`. */
+  imageUrl: string | null;
+};
 
 /** The owner's clicked posts grouped by ET day, newest first. A post read twice in a day is listed once, at its latest click. */
 export async function readHistory(db: Db): Promise<{ day: string; reads: Read[] }[]> {
   const rows = await db`
-    SELECT e.created_at, i.id, i.url, i.title, i.author, i.kind, i.word_count, i.media, i.site_domain, s.title AS source, ${readableSql(db)} AS readable
+    SELECT e.created_at, i.id, i.url, i.title, i.author, i.kind, i.word_count, i.media, i.site_domain, s.title AS source, ${readableSql(db)} AS readable,
+      coalesce(s.icon_url, s1.icon_url) AS icon
     FROM events e JOIN items i ON i.id = e.item_id
     LEFT JOIN impressions m ON m.id = e.impression_id
     LEFT JOIN sources s ON s.id = (m.features->>'source_id')::int
+    LEFT JOIN LATERAL (SELECT x.icon_url FROM item_sources y JOIN sources x ON x.id = y.source_id
+      WHERE y.item_id = i.id ORDER BY y.seen_at LIMIT 1) s1 ON true
     WHERE e.type = 'click' ORDER BY e.created_at DESC, e.id DESC`;
   const days = new Map<string, Read[]>();
   const seen = new Set<string>();
@@ -86,7 +96,7 @@ export async function readHistory(db: Db): Promise<{ day: string; reads: Read[] 
     days.get(day)!.push({
       url: r.url, title: r.title, source: r.source ?? r.site_domain, author: r.author,
       length: lengthLabel(r as { kind: string; word_count: number; media: Media }), readAt: r.created_at,
-      readerHref: r.readable ? readerPath(r.id) : null,
+      readerHref: r.readable ? readerPath(r.id) : null, imageUrl: previewUrl(r.media, r.icon),
     });
   }
   return [...days].map(([day, reads]) => ({ day, reads }));

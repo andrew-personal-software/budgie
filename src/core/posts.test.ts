@@ -128,7 +128,7 @@ test("source errors: one shape for ingest and reader (time, type, message, detai
   expect(sourceErrors(src({ last_error: "x" }), due, { readable: 19, checked: 20, failing: [failing[0]] }).map((e) => e.type)).toEqual(["ingest", "reader"]);
 });
 
-test("post preview image: video thumbnail, then article image, then source icon, else null", async () => {
+test("post and History preview image: video thumbnail, then article image, then source icon, else null", async () => {
   const d = await testDb();
   try {
     await d.db`INSERT INTO sources (id, adapter, input_url, config_key, title, site_domain, created_at, icon_url) VALUES
@@ -146,6 +146,10 @@ test("post preview image: video thumbnail, then article image, then source icon,
     const posts = await issuePosts(d.db, 1, "secret");
     expect(posts.map((p) => p.imageUrl)).toEqual(["https://yt/t.jpg", "https://a.dev/x.png", "https://a.dev/icon.png", null]);
     expect(posts[1].thumbnailUrl).toBeNull();
+    await d.db`INSERT INTO events (type, impression_id, item_id, issue_id, created_at)
+      SELECT 'click', id, item_id, issue_id, now() FROM impressions`;
+    const reads = Object.fromEntries((await readHistory(d.db)).flatMap((x) => x.reads).map((r) => [r.title, r.imageUrl]));
+    expect(reads).toEqual({ V: "https://yt/t.jpg", I: "https://a.dev/x.png", S: "https://a.dev/icon.png", N: null });
   } finally {
     await d.drop();
   }
