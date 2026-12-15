@@ -110,6 +110,17 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE sources ADD COLUMN icon_url text;
   ALTER TABLE sources ADD COLUMN icon_checked_at timestamptz;
   `,
+  // 6: Cloudflare's feed drops every image, and its reader copies came from the feed. Unchecks those the backfill refills
+  // (in an issue, or a source's newest 20) so `backfill-html` takes them from the page. Others keep their copy.
+  `
+  UPDATE items i SET content_html = NULL, html_checked_at = NULL, html_reason = NULL
+  WHERE i.site_domain = 'blog.cloudflare.com' AND i.kind = 'article' AND NOT i.is_teaser AND i.content_html IS NOT NULL
+    AND (EXISTS (SELECT 1 FROM impressions m WHERE m.item_id = i.id)
+      OR i.id IN (SELECT item_id FROM (
+        SELECT x.item_id, row_number() OVER (PARTITION BY x.source_id ORDER BY j.first_seen_at DESC, j.id DESC) AS n
+        FROM item_sources x JOIN items j ON j.id = x.item_id WHERE j.kind = 'article' AND NOT j.is_teaser) recent
+        WHERE n <= 20));
+  `,
 ];
 
 // Local dev and tests use the container from scripts/dev.sh. Deploys set DATABASE_URL.

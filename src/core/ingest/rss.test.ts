@@ -105,6 +105,19 @@ test("fetch: html from a full-text feed or the extracted page; a summary is neve
   expect(item.html).toContain("<p>");
 });
 
+test("fetch: a full-text entry with dropped blocks takes the page's article, else keeps the feed's", async () => {
+  const url = "https://gen.example.com/feed";
+  const [holed, holedGone] = entries(2);
+  holed.body = holedGone.body = `<![CDATA[<p>${"word ".repeat(250)}</p><!-- unsupported block: image --><p>after</p>]]>`;
+  const page = `<html><body><article><h1>Entry 1</h1>${`<p>${"page words here ".repeat(40)}</p>`.repeat(4)}<figure><img src="/diagram.png"></figure></article></body></html>`;
+  const web = new FakeWeb({ [url]: rss([holed, holedGone]), [holed.link]: page, [holedGone.link]: { status: 404 } });
+  const got = Object.fromEntries((await new RssAdapter().fetch({ feed_url: url }, {}, web.client())).items.map((i) => [i.title, i]));
+  expect(got["Entry 1"].html).toContain('src="/diagram.png"');
+  expect(got["Entry 1"].text).toContain("word word"); // the feed's text still counts
+  expect(got["Entry 2"].html).toContain("unsupported block");
+  expect(got["Entry 2"].htmlReason).toBeUndefined();
+});
+
 test("fetch: why a summary entry has no reader HTML", async () => {
   const url = "https://gen.example.com/feed";
   const [gone, junk] = entries(2);

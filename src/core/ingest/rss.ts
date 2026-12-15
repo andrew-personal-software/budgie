@@ -8,6 +8,8 @@ const FULL_TEXT_MIN_WORDS = 200;
 const SEEN_CAP = 1000;
 const COMMON_PATHS = ["/feed", "/feed/", "/rss", "/rss.xml", "/feed.xml", "/atom.xml", "/index.xml"];
 const FEED_TYPES = ["application/rss+xml", "application/atom+xml"];
+// What a feed writes where it left out part of a post (Cloudflare's feed drops every image): the page has the whole post.
+export const DROPPED_BLOCK = /<!--\s*unsupported block/i;
 
 export type Entry = { id: string | null; title: string; link: string | null; author: string | null; date: Date | null; html: string };
 /** `image` is the feed's own logo, as written (maybe relative). */
@@ -213,7 +215,7 @@ export class RssAdapter implements Adapter {
       isTeaser: isPaidPreview(e.html, link) || looksLikeTeaser(e.html, text),
       image: firstImage(e.html, link),
     };
-    if (wordCount(text) >= FULL_TEXT_MIN_WORDS) return item;
+    if (wordCount(text) >= FULL_TEXT_MIN_WORDS) return DROPPED_BLOCK.test(e.html) ? this.withPageHtml(item, link, client) : item;
     // A summary is never the reader copy: it would read as the whole post. Only the page's article can be.
     let finalUrl: string;
     let ex;
@@ -235,5 +237,16 @@ export class RssAdapter implements Adapter {
       isTeaser: item.isTeaser || ex.isTeaser,
       image: ex.image ?? item.image,
     };
+  }
+
+  /** A full-text entry the feed left holes in: the page's article is the reader copy when there is one, else the feed's stays. */
+  private async withPageHtml(item: RawItem, link: string, client: PoliteClient): Promise<RawItem> {
+    try {
+      const [finalUrl, ex] = await fetchAndExtract(link, client);
+      return ex.html ? { ...item, url: finalUrl, html: ex.html, canonicalLink: ex.canonicalLink, image: ex.image ?? item.image } : item;
+    } catch (err) {
+      if (err instanceof FetchError) return item;
+      throw err;
+    }
   }
 }
