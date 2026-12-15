@@ -11,6 +11,8 @@ export function viewerOf(h: Headers): Viewer | null {
   }
 }
 
-export const currentOwner = async () => viewerOf(await headers())?.owner ?? false;
+export const currentViewer = async () => viewerOf(await headers());
+
+export const currentOwner = async () => (await currentViewer())?.owner ?? false;
 
 export const ownerOf = (req: Request) => viewerOf(req.headers)?.owner ?? false;

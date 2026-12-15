@@ -121,6 +121,16 @@ export const MIGRATIONS: string[] = [
         FROM item_sources x JOIN items j ON j.id = x.item_id WHERE j.kind = 'article' AND NOT j.is_teaser) recent
         WHERE n <= 20));
   `,
+  // 7: where each signed-in user left off in a reader page, as a fraction (0..1) of the article's height.
+  `
+  CREATE TABLE reading_progress (
+    username text NOT NULL,
+    item_id integer NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+    position real NOT NULL CHECK (position >= 0 AND position <= 1),
+    updated_at timestamptz NOT NULL,
+    PRIMARY KEY (username, item_id)
+  );
+  `,
 ];
 
 // Local dev and tests use the container from scripts/dev.sh. Deploys set DATABASE_URL.

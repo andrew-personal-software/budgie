@@ -14,6 +14,7 @@ setAdapters([{
 }]);
 
 const feedback = await import("./feedback/route");
+const progress = await import("./progress/route");
 const sources = await import("./sources/route");
 const preview = await import("./sources/preview/route");
 const email = await import("../e/[token]/route");
@@ -63,6 +64,17 @@ test("share sheet: an Authentik app password signs in like the browser; 201 or 4
   expect(await p.json()).toEqual({ found: false, message: "No feed found" });
   const found = await preview.POST(req("/api/sources/preview", owner, { url: "https://netflixtechblog.com" }));
   expect(await found.json()).toEqual({ found: true, adapter: "rss", title: "Netflix", site_domain: "netflixtechblog.com", preview_titles: ["A"] });
+});
+
+test("progress: any signed-in user, JSON, known item; saved under their name", async () => {
+  expect((await progress.POST(req("/api/progress", JSON_HEADERS, { item_id: 1, position: 0.4 }))).status).toBe(401);
+  expect((await progress.POST(req("/api/progress", SIGNED_IN, { item_id: 1, position: 0.4 }))).status).toBe(415);
+  expect((await progress.POST(req("/api/progress", readerUser, { item_id: 1, position: "far" }))).status).toBe(422);
+  expect((await progress.POST(req("/api/progress", readerUser, { item_id: 999, position: 0.4 }))).status).toBe(404);
+  expect((await progress.POST(req("/api/progress", readerUser, { item_id: 3_000_000_000, position: 0.4 }))).status).toBe(404);
+  expect((await progress.POST(req("/api/progress", readerUser, { item_id: 1, position: 0.4 }))).status).toBe(204);
+  const rows = await t.db`SELECT username, position FROM reading_progress`;
+  expect(rows.map((r) => ({ ...r }))).toEqual([{ username: "andrew", position: 0.4 }]);
 });
 
 test("email links made by Python still redirect and log a read", async () => {
