@@ -1,9 +1,8 @@
 "use client";
 
 import { useEffect } from "react";
+import { FINISHED } from "@/core/progress";
 
-// At or past this, the post counts as finished: it opens at the top next time.
-const FINISHED = 0.98;
 const SAVE_AFTER_MS = 1000;
 
 /**

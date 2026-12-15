@@ -3,6 +3,7 @@ import { ET, issueDateFor, lastIngestDue, lastLiveDate } from "./clock";
 import type { Db } from "./db";
 import { latestThumbs } from "./feedback";
 import { lengthLabel, type Media } from "./length";
+import { FINISHED } from "./progress";
 import { type Coverage, readableSql, readerPath } from "./reader";
 
 export { lengthLabel, type Media } from "./length";
@@ -10,6 +11,7 @@ export { lengthLabel, type Media } from "./length";
 export type Issue = { id: number; issue_date: string; status: string; error: string | null };
 export type Post = {
   impressionId: number;
+  itemId: number;
   href: string;
   emailHref: string;
   title: string;
@@ -54,6 +56,7 @@ export async function issuePosts(db: Db, issueId: number, secret: string): Promi
   const thumbs = await latestThumbs(db, rows.map((r) => r.item_id));
   return rows.map((r) => ({
     impressionId: r.impression_id,
+    itemId: r.item_id,
     href: `/c/${signLink(r.impression_id, secret)}`,
     emailHref: `/e/${signEmailLink(r.impression_id, secret)}`,
     title: r.title,
@@ -100,6 +103,31 @@ export async function readHistory(db: Db): Promise<{ day: string; reads: Read[] 
     });
   }
   return [...days].map(([day, reads]) => ({ day, reads }));
+}
+
+export type Unfinished = {
+  title: string; source: string; author: string | null; length: string; readerHref: string;
+  /** As `Post.imageUrl`. */
+  imageUrl: string | null;
+  /** How far down the reader got, 0..1. */
+  position: number;
+};
+
+/** Posts `username` started in the reader and didn't finish, last read first. */
+export async function unfinishedReads(db: Db, username: string, limit = 5): Promise<Unfinished[]> {
+  const rows = await db`
+    SELECT i.id, i.title, i.author, i.kind, i.word_count, i.media, p.position,
+      coalesce(s1.title, i.site_domain) AS source, s1.icon_url AS icon
+    FROM reading_progress p JOIN items i ON i.id = p.item_id
+    LEFT JOIN LATERAL (SELECT x.title, x.icon_url FROM item_sources y JOIN sources x ON x.id = y.source_id
+      WHERE y.item_id = i.id ORDER BY y.seen_at LIMIT 1) s1 ON true
+    WHERE p.username = ${username} AND p.position > 0 AND p.position < ${FINISHED} AND ${readableSql(db)}
+    ORDER BY p.updated_at DESC, i.id DESC LIMIT ${limit}`;
+  return rows.map((r) => ({
+    title: r.title, source: r.source, author: r.author,
+    length: lengthLabel(r as { kind: string; word_count: number; media: Media }),
+    readerHref: readerPath(r.id), imageUrl: previewUrl(r.media, r.icon), position: r.position,
+  }));
 }
 
 export type SourceRow = {

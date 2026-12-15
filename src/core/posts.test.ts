@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { goLiveAt, issueDateFor, lastIngestDue, lastLiveDate } from "./clock";
 import { isScanner, latestThumbs, recordClick, recordThumb } from "./feedback";
-import { issuePosts, lengthLabel, readHistory, sourceErrors, type SourceRow } from "./posts";
+import { issuePosts, lengthLabel, readHistory, sourceErrors, type SourceRow, unfinishedReads } from "./posts";
 import { testDb } from "./testdb";
 
 test("lengthLabel", () => {
@@ -78,6 +78,22 @@ test("Read on budgie: issue posts and History link only readable items", async (
   expect(reads.find((r) => r.title === "P")?.readerHref).toBeNull();
 });
 
+
+test("Continue reading: the user's started, unfinished, readable posts, last read first", async () => {
+  const html = "<p>x</p>";
+  await t.db`INSERT INTO items (id, canonical_url, url, title, site_domain, first_seen_at, kind, content_html) VALUES
+    (20, 'c1', 'https://a.dev/c1', 'Older', 'a.dev', now(), 'article', ${html}),
+    (21, 'c2', 'https://a.dev/c2', 'Newer', 'a.dev', now(), 'article', ${html}),
+    (22, 'c3', 'https://a.dev/c3', 'Done', 'a.dev', now(), 'article', ${html}),
+    (23, 'c4', 'https://a.dev/c4', 'Untouched', 'a.dev', now(), 'article', ${html})`;
+  await t.db`INSERT INTO reading_progress (username, item_id, position, updated_at) VALUES
+    ('u', 20, 0.3, now() - interval '1 hour'), ('u', 21, 0.6, now()), ('u', 22, 0.99, now()), ('u', 23, 0, now()),
+    ('u', 13, 0.5, now()), ('other', 10, 0.5, now())`;
+  const rows = await unfinishedReads(t.db, "u");
+  expect(rows.map((r) => [r.title, r.readerHref])).toEqual([["Newer", "/read/21"], ["Older", "/read/20"]]);
+  expect(rows[0].position).toBeCloseTo(0.6);
+  expect(await unfinishedReads(t.db, "u", 1)).toHaveLength(1);
+});
 
 test("lastIngestDue: the newest 06:00/18:00 ET ingest that has had an hour to finish", () => {
   expect(lastIngestDue(new Date("2026-12-14T23:59:00Z")).toISOString()).toBe("2026-12-14T11:00:00.000Z"); // 18:59 ET: the 18:00 run may still be going

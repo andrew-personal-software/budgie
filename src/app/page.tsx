@@ -12,5 +12,5 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function Today() {
-  return <IssuePage issue={await visibleIssue(db(), new Date())} />;
+  return <IssuePage issue={await visibleIssue(db(), new Date())} continueReading />;
 }
