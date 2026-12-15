@@ -16,12 +16,10 @@ type Props = {
   size?: "md" | "lg";
   /** Greys the title once its link was opened. */
   dimVisited?: boolean;
-  /** Rows under the meta line, like thumbs. */
-  children?: ReactNode;
 };
 
 /** The one article list row: preview with the reading progress bar under it, title, meta and "Read on budgie". */
-export function ArticleRow({ href, title, imageUrl, label, position, readerHref, meta, size = "md", dimVisited = false, children }: Props) {
+export function ArticleRow({ href, title, imageUrl, label, position, readerHref, meta, size = "md", dimVisited = false }: Props) {
   const link = (
     <a href={href} className={`no-underline underline-offset-[3px] hover:underline ${dimVisited ? "visited:text-muted" : ""}`}>{title}</a>
   );
@@ -45,7 +43,6 @@ export function ArticleRow({ href, title, imageUrl, label, position, readerHref,
           </>
         )}
       </p>
-      {children}
     </li>
   );
 }

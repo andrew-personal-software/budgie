@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "vitest";
-import { historyDays } from "./history";
+import { activityDays } from "./activity";
 import { BACKFILL_SOURCE_EVENTS } from "./db";
 import { testDb } from "./testdb";
 
@@ -19,8 +19,8 @@ beforeAll(async () => {
 });
 afterAll(() => t.drop());
 
-test("history: reads with the user's progress, and source changes, by ET day, newest first", async () => {
-  const days = await historyDays(t.db, "u", now);
+test("activity: reads with the user's progress, and source changes, by ET day, newest first", async () => {
+  const days = await activityDays(t.db, "u", now);
   // The future source is left out.
   expect(days.map((d) => d.day)).toEqual(["2026-12-14", "2026-12-12", "2026-12-10"]);
   const [clicked, both, added] = days;

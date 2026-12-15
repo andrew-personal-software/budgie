@@ -158,7 +158,7 @@ Append-only where possible. Tables:
 
 ### Clicks
 
-`GET /c/{token}` — token is an HMAC-signed impression id. Always redirects to the article. Logs a `click` event **only if the owner is signed in**. The email links through `GET /e/{token}` instead, signed with a separate salt; since only the owner gets the email, those clicks are logged with no sign-in (so they show in History). Drop clicks that arrive within seconds of the issue going live, and from known link-scanner user-agents.
+`GET /c/{token}` — token is an HMAC-signed impression id. Always redirects to the article. Logs a `click` event **only if the owner is signed in**. The email links through `GET /e/{token}` instead, signed with a separate salt; since only the owner gets the email, those clicks are logged with no sign-in (so they show in Activity). Drop clicks that arrive within seconds of the issue going live, and from known link-scanner user-agents.
 
 ### API (owner only)
 

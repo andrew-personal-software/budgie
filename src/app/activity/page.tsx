@@ -1,30 +1,30 @@
 import { ArticleRow } from "@/components/ArticleRow";
 import { SourceEvents } from "@/components/SourceEvents";
 import { dayTitle, Empty, Page } from "@/components/ui";
-import { historyDays } from "@/core/history";
+import { activityDays } from "@/core/activity";
 import { etFormat } from "@/core/posts";
 import { db } from "@/server/db";
 import { currentViewer } from "@/server/owner";
 
-export const metadata = { title: "History" };
+export const metadata = { title: "Activity" };
 export const dynamic = "force-dynamic";
 const time = etFormat({ hour: "numeric", minute: "2-digit" });
 
-export default async function History() {
+export default async function Activity() {
   const viewer = await currentViewer();
   if (!viewer?.owner) {
     return (
-      <Page title="History">
-        <Empty>History shows the owner&apos;s reads.</Empty>
+      <Page title="Activity">
+        <Empty>Activity shows the owner&apos;s reads.</Empty>
       </Page>
     );
   }
-  const days = await historyDays(db(), viewer.username, new Date());
+  const days = await activityDays(db(), viewer.username, new Date());
   if (!days.length) {
-    return <Page title="History"><Empty>Nothing read yet. Posts you open from an issue show up here.</Empty></Page>;
+    return <Page title="Activity"><Empty>Nothing read yet. Posts you open from an issue show up here.</Empty></Page>;
   }
   return (
-    <Page title="History">
+    <Page title="Activity">
       {days.map(({ day, events, reads }) => (
         <section key={day} className="mb-8">
           <h2 className="mb-[.3rem] text-base font-semibold text-muted">

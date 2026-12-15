@@ -1,13 +1,11 @@
 import { ET, lastLiveDate } from "./clock";
 import type { Db } from "./db";
-import { type Issue, issuePosts, lengthLabel, type Media, type Post } from "./posts";
+import { type Issue, issueOn, issuePosts, lengthLabel, type Media, type Post } from "./posts";
 import { readableSql, readerPath } from "./reader";
 
 export type SourceEvent = { type: "added" | "removed"; at: Date; sourceId: number; title: string };
-export type NewsletterDay = { day: string; issue: Issue | null; posts: Post[]; events: SourceEvent[] };
 export type Paged<T> = { rows: T[]; page: number; pages: number; total: number };
 
-export const DAYS_PER_PAGE = 5;
 export const ARTICLES_PER_PAGE = 30;
 
 /** A 1-based page number from a `?page=` value; anything odd is page 1. */
@@ -16,28 +14,23 @@ export function pageParam(v: string | string[] | undefined): number {
   return Number.isInteger(n) && n > 0 ? n : 1;
 }
 
-/**
- * The newsletter timeline, newest day first: every day with a live issue or a source added or removed (ET).
- * Each day has its issue's posts, then that day's source events, oldest first.
- */
-export async function newsletterDays(db: Db, now: Date, secret: string, page: number, perPage = DAYS_PER_PAGE): Promise<Paged<NewsletterDay>> {
-  const all = (await db<{ day: string }[]>`
-    SELECT day::text FROM (
-      SELECT issue_date AS day FROM issues WHERE status = 'ok' AND issue_date <= ${lastLiveDate(now)}
-      UNION SELECT (at AT TIME ZONE ${ET})::date FROM source_events WHERE at <= ${now}
-    ) d ORDER BY day DESC`).map((r) => r.day);
-  const pages = Math.max(1, Math.ceil(all.length / perPage));
-  const days = all.slice((page - 1) * perPage, page * perPage);
-  if (!days.length) return { rows: [], page, pages, total: all.length };
+export type PastIssue = Issue & { postCount: number };
 
-  const issues = await db<Issue[]>`SELECT id, issue_date::text AS issue_date, status, error FROM issues
-    WHERE status = 'ok' AND issue_date = ANY(${days}::date[])`;
-  const events = await sourceEvents(db, now, days);
-  const rows = await Promise.all(days.map(async (day) => {
-    const issue = issues.find((i) => i.issue_date === day) ?? null;
-    return { day, issue, posts: issue ? await issuePosts(db, issue.id, secret) : [], events: events.get(day) ?? [] };
-  }));
-  return { rows, page, pages, total: all.length };
+/** Live ok issues with posts before `day`, newest first, with their post counts: the past days under the landing page. */
+export async function pastIssues(db: Db, now: Date, day: string, limit: number): Promise<PastIssue[]> {
+  return db<PastIssue[]>`
+    SELECT s.id, s.issue_date::text AS issue_date, s.status, s.error, count(m.id)::int AS "postCount"
+    FROM issues s JOIN impressions m ON m.issue_id = s.id
+    WHERE s.status = 'ok' AND s.issue_date < ${day} AND s.issue_date <= ${lastLiveDate(now)}
+    GROUP BY s.id ORDER BY s.issue_date DESC LIMIT ${limit}`;
+}
+
+/** A live ok issue's posts, and the past day before it; null when `day` has no such issue. */
+export async function pastDay(db: Db, now: Date, day: string, secret: string): Promise<{ posts: Post[]; next: PastIssue | null } | null> {
+  if (day > lastLiveDate(now)) return null;
+  const issue = await issueOn(db, day);
+  if (issue?.status !== "ok") return null;
+  return { posts: await issuePosts(db, issue.id, secret), next: (await pastIssues(db, now, day, 1))[0] ?? null };
 }
 
 /** Sources added and removed up to `now`, by ET day, oldest first in each day. `days` limits it to those days. */

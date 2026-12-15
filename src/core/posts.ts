@@ -1,7 +1,6 @@
 import { signEmailLink, signLink, signReaderEmailLink, signReaderLink } from "./auth";
 import { ET, issueDateFor, lastIngestDue, lastLiveDate } from "./clock";
 import type { Db } from "./db";
-import { latestThumbs } from "./feedback";
 import { lengthLabel, type Media } from "./length";
 import { FINISHED } from "./progress";
 import { type Coverage, readableSql, readerPath } from "./reader";
@@ -21,7 +20,6 @@ export type Post = {
   thumbnailUrl: string | null;
   /** The square preview: video thumbnail, the article's image, then the source icon; null for a letter tile. */
   imageUrl: string | null;
-  thumb: "up" | "down" | null;
   isTeaser: boolean;
   /** "Read on budgie" (`/r/…`, `/re/…` in the email); null when budgie can't show the post. */
   readerHref: string | null;
@@ -53,7 +51,6 @@ export async function issuePosts(db: Db, issueId: number, secret: string): Promi
     LEFT JOIN LATERAL (SELECT s.title, s.icon_url FROM item_sources x JOIN sources s ON s.id = x.source_id
       WHERE x.item_id = i.id ORDER BY x.seen_at LIMIT 1) s1 ON true
     WHERE m.issue_id = ${issueId} ORDER BY m.slot`;
-  const thumbs = await latestThumbs(db, rows.map((r) => r.item_id));
   return rows.map((r) => ({
     impressionId: r.impression_id,
     itemId: r.item_id,
@@ -65,7 +62,6 @@ export async function issuePosts(db: Db, issueId: number, secret: string): Promi
     length: lengthLabel(r as { kind: string; word_count: number; media: Media }),
     thumbnailUrl: r.media?.thumbnail_url ?? null,
     imageUrl: previewUrl(r.media, r.icon),
-    thumb: thumbs.get(r.item_id) ?? null,
     isTeaser: r.is_teaser,
     readerHref: r.readable ? `/r/${signReaderLink(r.impression_id, secret)}` : null,
     readerEmailHref: r.readable ? `/re/${signReaderEmailLink(r.impression_id, secret)}` : null,
@@ -79,7 +75,7 @@ export type Read = {
 };
 
 /** The owner's clicked posts grouped by ET day, newest first. A post read twice in a day is listed once, at its latest click. */
-export async function readHistory(db: Db): Promise<{ day: string; reads: Read[] }[]> {
+export async function readActivity(db: Db): Promise<{ day: string; reads: Read[] }[]> {
   const rows = await db`
     SELECT e.created_at, i.id, i.url, i.title, i.author, i.kind, i.word_count, i.media, i.site_domain, s.title AS source, ${readableSql(db)} AS readable,
       coalesce(s.icon_url, s1.icon_url) AS icon
