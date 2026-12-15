@@ -238,3 +238,22 @@ test("a failed icon recheck keeps the old icon", async () => {
   const [s] = await t.db`SELECT icon_url, icon_checked_at FROM sources WHERE id = 4`;
   expect(s).toEqual({ icon_url: "https://a.dev/i.png", icon_checked_at: later });
 });
+
+test("a feed's logo is saved as the icon without a homepage lookup", async () => {
+  class LogoAdapter extends FakeAdapter {
+    async fetch(config: Record<string, unknown>, state: Record<string, unknown>): Promise<FetchResult> {
+      return { ...(await super.fetch(config, state)), icon: "https://a.dev/logo.png" };
+    }
+  }
+  const fake = new LogoAdapter(["https://a.dev"], { "https://a.dev": [] });
+  const requests: string[] = [];
+  const web = new PoliteClient({ sleep: async () => {}, fetch: (async (input: string | URL | Request) => {
+    requests.push(String(input));
+    return new Response("", { status: 404 });
+  }) as typeof fetch });
+  await subscribe(t.db, "https://a.dev", web, [fake], NOW);
+  await ingestAll(t.db, web, new Map([["fake", fake as Adapter]]), NOW);
+  const [s] = await t.db`SELECT icon_url, icon_checked_at FROM sources WHERE id = 4`;
+  expect(s).toEqual({ icon_url: "https://a.dev/logo.png", icon_checked_at: NOW });
+  expect(requests).not.toContain("https://a.dev/");
+});

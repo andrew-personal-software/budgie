@@ -1,6 +1,6 @@
 import { XMLParser } from "fast-xml-parser";
 import { type Adapter, capSeen, FIRST_RUN_LIMIT, type FetchResult, type RawItem, type SourceConfig } from "./base";
-import { fetchAndExtract, firstImage, htmlToText, looksLikeTeaser, parseDocument, wordCount } from "./extract";
+import { absoluteHttpUrl, fetchAndExtract, firstImage, htmlToText, looksLikeTeaser, parseDocument, wordCount } from "./extract";
 import { decode, FetchError, fetchReason, type PoliteClient, raiseForStatus, type Resp } from "./http";
 import { domainOf } from "./urls";
 
@@ -10,7 +10,13 @@ const COMMON_PATHS = ["/feed", "/feed/", "/rss", "/rss.xml", "/feed.xml", "/atom
 const FEED_TYPES = ["application/rss+xml", "application/atom+xml"];
 
 export type Entry = { id: string | null; title: string; link: string | null; author: string | null; date: Date | null; html: string };
-export type Feed = { title: string | null; link: string | null; entries: Entry[] };
+/** `image` is the feed's own logo, as written (maybe relative). */
+export type Feed = { title: string | null; link: string | null; image: string | null; entries: Entry[] };
+
+// A logo that says it is smaller than this (WordPress's 32px site icon) is no better than a favicon.
+const MIN_LOGO = 64;
+// Logos a platform puts on every feed it hosts: they say nothing about the source.
+const PLATFORM_LOGO = /^https:\/\/cdn-images-1\.medium\.com\/proxy\/1\*TGH72Nnw24QL3iV9IOm4VA\./;
 
 const parser = new XMLParser({
   ignoreAttributes: false,
@@ -41,6 +47,13 @@ function atomLink(v: unknown): string | null {
 }
 
 /** RSS 2.0, RSS 1.0 (RDF) or Atom. Null when the bytes are not a feed. */
+function rssLogo(channel: Record<string, unknown>): string | null {
+  const img = (Array.isArray(channel.image) ? channel.image[0] : channel.image) as Record<string, unknown> | undefined;
+  const width = Number(text(img?.width));
+  if (img && !(width && width < MIN_LOGO)) return text(img.url) || null;
+  return text((channel["itunes:image"] as Record<string, unknown> | undefined)?.["@_href"]) || null;
+}
+
 export function parseFeed(data: Uint8Array | string, contentType: string | null = null): Feed | null {
   let doc: Record<string, Record<string, unknown>>;
   try {
@@ -53,6 +66,7 @@ export function parseFeed(data: Uint8Array | string, contentType: string | null 
     return {
       title: text(f.title) || null,
       link: atomLink(f.link),
+      image: text(f.logo) || text(f.icon) || null,
       entries: ((f.entry as Record<string, unknown>[]) ?? []).map((e) => ({
         id: text(e.id) || null,
         title: text(e.title),
@@ -70,6 +84,7 @@ export function parseFeed(data: Uint8Array | string, contentType: string | null 
   return {
     title: text(channel.title) || null,
     link: atomLink(channel.link),
+    image: rssLogo(channel),
     entries: items.map((e) => ({
       id: text(e.guid) || atomLink(e.link),
       title: text(e.title),
@@ -162,7 +177,7 @@ export class RssAdapter implements Adapter {
     if (state.etag) headers["If-None-Match"] = state.etag as string;
     if (state.modified) headers["If-Modified-Since"] = state.modified as string;
     const r = await client.get(feedUrl, headers);
-    if (r.status === 304) return { items: [], state: { ...state } };
+    if (r.status === 304) return { items: [], state: { ...state }, ...(state.icon ? { icon: state.icon as string } : {}) };
     raiseForStatus(r);
     const feed = parseFeed(r.bytes, r.headers.get("content-type"));
     if (!feed) throw new Error(`not a feed: ${feedUrl}`);
@@ -177,9 +192,12 @@ export class RssAdapter implements Adapter {
     const items: RawItem[] = [];
     for (const e of picked) if (e.link) items.push(await this.rawItem(e, e.link, client));
     seen.push(...fresh.map((e) => (e.id ?? e.link)!));
+    const logo = absoluteHttpUrl(feed.image, r.url);
+    const icon = logo && !PLATFORM_LOGO.test(logo) ? logo : null;
     return {
       items,
-      state: { etag: r.headers.get("etag"), modified: r.headers.get("last-modified"), seen: capSeen(seen, SEEN_CAP) },
+      state: { etag: r.headers.get("etag"), modified: r.headers.get("last-modified"), seen: capSeen(seen, SEEN_CAP), ...(icon ? { icon } : {}) },
+      ...(icon ? { icon } : {}),
     };
   }
 

@@ -1,10 +1,27 @@
 import { absoluteHttpUrl, parseDocument } from "./extract";
 import type { PoliteClient } from "./http";
 
-// Best first: a large touch icon, then any declared icon.
-const RELS = ["apple-touch-icon", "apple-touch-icon-precomposed", "icon", "shortcut icon"];
+// Largest side from `sizes` ("16x16 32x32"); "any" and SVG scale to any size.
+function size(link: Element): number {
+  const sizes = (link.getAttribute("sizes") ?? "").toLowerCase();
+  if (sizes === "any" || link.getAttribute("type") === "image/svg+xml" || /\.svg(\?|$)/i.test(link.getAttribute("href") ?? "")) return 1e4;
+  return Math.max(0, ...[...sizes.matchAll(/(\d+)x(\d+)/g)].map((m) => Math.max(+m[1], +m[2])));
+}
 
-/** The site icon for the site `siteUrl` is on: the homepage's declared icon, else `/favicon.ico` if it exists. Never throws. */
+async function probe(url: string, client: PoliteClient): Promise<string | null> {
+  try {
+    const r = await client.get(url);
+    const type = r.headers.get("content-type") ?? "";
+    return r.status < 300 && r.bytes.length && /^(image\/|application\/octet-stream)/.test(type) ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The site icon for the site `siteUrl` is on. From the homepage: the largest touch icon, else the largest declared icon.
+ * Without one (or a blocked homepage): `/apple-touch-icon.png`, then `/favicon.ico`, if they are images. Never throws.
+ */
 export async function findIcon(siteUrl: string, client: PoliteClient): Promise<string | null> {
   let origin: string;
   try {
@@ -14,18 +31,19 @@ export async function findIcon(siteUrl: string, client: PoliteClient): Promise<s
   }
   try {
     const r = await client.get(`${origin}/`);
+    const base = r.url || `${origin}/`;
     if (r.status < 400) {
+      origin = new URL(base).origin;
       const links = [...parseDocument(r.text).querySelectorAll("link[rel][href]")];
-      for (const rel of RELS) {
-        const link = links.find((l) => (l.getAttribute("rel") ?? "").toLowerCase().trim() === rel);
-        const href = absoluteHttpUrl(link?.getAttribute("href"), r.url || `/`);
+      const rels = (l: Element) => (l.getAttribute("rel") ?? "").toLowerCase().split(/\s+/);
+      const touch = links.filter((l) => rels(l).some((t) => t.startsWith("apple-touch-icon")));
+      const icons = links.filter((l) => rels(l).includes("icon"));
+      for (const group of [touch, icons]) {
+        const best = group.sort((a, b) => size(b) - size(a))[0];
+        const href = absoluteHttpUrl(best?.getAttribute("href"), base);
         if (href) return href;
       }
     }
   } catch {}
-  try {
-    const r = await client.get(`${origin}/favicon.ico`);
-    if (r.status < 400 && r.bytes.length) return `${origin}/favicon.ico`;
-  } catch {}
-  return null;
+  return (await probe(`${origin}/apple-touch-icon.png`, client)) ?? (await probe(`${origin}/favicon.ico`, client));
 }

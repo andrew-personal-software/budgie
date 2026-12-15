@@ -29,3 +29,16 @@ test("icon: a failing homepage never throws", async () => {
   expect(await findIcon("https://x.com/", web.client())).toBeNull();
   expect(await findIcon("not a url", web.client())).toBeNull();
 });
+
+test("icon: the largest declared icon wins among rel=icon", async () => {
+  const web = new FakeWeb({ "https://x.com/": home('<link rel="icon" sizes="16x16" href="/16.png"><link rel="icon" sizes="192x192" href="/192.png"><link rel="icon" sizes="32x32" href="/32.png">') });
+  expect(await findIcon("https://x.com/", web.client())).toBe("https://x.com/192.png");
+});
+
+test("icon: a blocked homepage tries /apple-touch-icon.png, then /favicon.ico, images only", async () => {
+  const img = (type: string) => ({ status: 200, body: "img", headers: { "content-type": type } });
+  const web = new FakeWeb({ "https://x.com/": { status: 403 }, "https://x.com/apple-touch-icon.png": img("image/png"), "https://x.com/favicon.ico": img("image/x-icon") });
+  expect(await findIcon("https://x.com/", web.client())).toBe("https://x.com/apple-touch-icon.png");
+  const soft404 = new FakeWeb({ "https://y.com/": { status: 403 }, "https://y.com/apple-touch-icon.png": img("text/html"), "https://y.com/favicon.ico": img("text/html") });
+  expect(await findIcon("https://y.com/", soft404.client())).toBeNull();
+});

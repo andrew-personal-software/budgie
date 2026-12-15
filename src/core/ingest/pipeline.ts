@@ -59,8 +59,12 @@ type SourceRow = {
 
 const ICON_MAX_AGE_MS = 30 * 86400_000;
 
-/** Looks up the source's site icon when it never did or did over 30 days ago. Never throws. */
-async function refreshIcon(db: Sql, s: SourceRow, client: PoliteClient, now: Date): Promise<void> {
+/** Saves the feed's logo, or looks up the site icon when it never did or did over 30 days ago. Never throws. */
+async function refreshIcon(db: Sql, s: SourceRow, client: PoliteClient, now: Date, feedIcon?: string): Promise<void> {
+  if (feedIcon) {
+    await db`UPDATE sources SET icon_url = ${feedIcon}, icon_checked_at = ${now} WHERE id = ${s.id}`;
+    return;
+  }
   if (!s.input_url || (s.icon_checked_at && now.getTime() - s.icon_checked_at.getTime() < ICON_MAX_AGE_MS)) return;
   try {
     const icon = await findIcon(s.input_url, client);
@@ -76,21 +80,21 @@ export async function ingestSource(db: Sql, source: SourceRow, client: PoliteCli
   const adapter = adapters.get(source.adapter);
   if (!adapter) throw new Error(`no adapter named ${source.adapter}`);
   const result = await adapter.fetch(source.config, source.state ?? {}, client);
-  return (await db.begin(async (t) => {
+  const fresh = (await db.begin(async (t) => {
     let fresh = 0;
     for (const raw of result.items) fresh += (await storeRawItem(t, source.id, raw, now)).created ? 1 : 0;
     await t`UPDATE sources SET state = ${t.json(result.state as never)}, last_fetched_at = ${now}, last_success_at = ${now}, last_error = NULL
       WHERE id = ${source.id}`;
     return fresh;
   })) as number;
+  await refreshIcon(db, source, client, now, result.icon);
+  return fresh;
 }
 
 /** New items, or the error (also saved on the source). Never throws. */
 async function ingestOrRecord(db: Sql, s: SourceRow, client: PoliteClient, adapters: Map<string, Adapter>, now: Date): Promise<number | string> {
   try {
-    const fresh = await ingestSource(db, s, client, adapters, now);
-    await refreshIcon(db, s, client, now);
-    return fresh;
+    return await ingestSource(db, s, client, adapters, now);
   } catch (e) {
     const message = (e instanceof Error ? `${e.name}: ${e.message}` : String(e)).slice(0, ERROR_MAX);
     console.warn(`source ${s.id} (${s.title}) failed: ${message}`);

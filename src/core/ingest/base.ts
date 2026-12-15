@@ -31,7 +31,12 @@ export type SourceConfig = {
   previewTitles: string[];
 };
 
-export type FetchResult = { items: RawItem[]; state: Record<string, unknown> };
+export type FetchResult = {
+  items: RawItem[];
+  state: Record<string, unknown>;
+  /** The source's own logo (absolute), when the feed names one; then no homepage lookup is needed. */
+  icon?: string;
+};
 export type Options = Record<string, unknown>;
 
 export interface Adapter {
