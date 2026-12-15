@@ -10,6 +10,8 @@
   --color-brick: #9a4a3c;
   --color-brick-soft: #f1deda;
   --color-focus: #3b7bbf;
+  --font-sans: var(--font-plex-mono), ui-monospace, monospace;
+  --font-mono: var(--font-plex-mono), ui-monospace, monospace;
 }
 
 @layer base {
