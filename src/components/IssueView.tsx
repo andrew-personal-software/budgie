@@ -17,7 +17,7 @@ export function IssueView({ issue, posts, owner }: { issue: Issue | null; posts:
       {posts.length > 0 && (
         <ol className="m-0 list-none p-0">
           {posts.map((p) => (
-            <li key={p.impressionId} className={`grid grid-cols-[3rem_minmax(0,1fr)_auto] items-start gap-x-3 sm:grid-cols-[4rem_minmax(0,1fr)_auto] sm:gap-x-4 gap-y-[.35rem] py-4 ${listItem}`}>
+            <li key={p.impressionId} className={`grid grid-cols-[3rem_minmax(0,1fr)] items-start gap-x-3 sm:grid-cols-[4rem_minmax(0,1fr)] sm:gap-x-4 gap-y-[.35rem] py-4 ${listItem}`}>
               <Preview src={p.imageUrl} label={p.source} href={p.href} className="col-start-1 row-span-2 row-start-1" />
               <h2 className="col-start-2 m-0 text-[1.22rem] leading-[1.35] font-medium wrap-break-word">
                 <a href={p.href} className="no-underline underline-offset-[3px] visited:text-muted hover:underline">
@@ -33,7 +33,7 @@ export function IssueView({ issue, posts, owner }: { issue: Issue | null; posts:
                   </>
                 )}
               </p>
-              <Thumbs impressionId={p.impressionId} initial={p.thumb} disabled={!owner} />
+              <Thumbs impressionId={p.impressionId} initial={p.thumb} disabled={!owner} className="col-start-2 mt-1" />
             </li>
           ))}
         </ol>

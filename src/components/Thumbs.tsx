@@ -4,7 +4,7 @@ import { useState } from "react";
 
 type Value = "up" | "down" | null;
 
-export function Thumbs({ impressionId, initial, disabled }: { impressionId: number; initial: Value; disabled: boolean }) {
+export function Thumbs({ impressionId, initial, disabled, className = "" }: { impressionId: number; initial: Value; disabled: boolean; className?: string }) {
   const [value, setValue] = useState<Value>(initial);
   const [busy, setBusy] = useState(false);
 
@@ -25,7 +25,7 @@ export function Thumbs({ impressionId, initial, disabled }: { impressionId: numb
   const base =
     "size-[2.6rem] rounded-full border border-rule bg-transparent text-[1.1rem] opacity-70 grayscale disabled:cursor-default disabled:opacity-35 aria-pressed:opacity-100 aria-pressed:grayscale-0";
   return (
-    <div className="col-end-[-1] row-span-3 row-start-1 flex gap-[.3rem]" aria-busy={busy}>
+    <div className={`flex gap-[.3rem] ${className}`} aria-busy={busy}>
       <button type="button" className={`${base} aria-pressed:border-pine aria-pressed:bg-pine-soft`} aria-label="More like this"
         aria-pressed={value === "up"} disabled={disabled || busy} onClick={() => press("up")}>
         👍

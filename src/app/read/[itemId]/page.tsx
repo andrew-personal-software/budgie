@@ -29,14 +29,12 @@ export default async function Reader({ params }: Props) {
   const meta = [item.source, item.author, item.publishedAt ? date.format(item.publishedAt) : null, item.length].filter(Boolean).join(", ");
   return (
     <Page title={item.title}>
-      <div className="-mt-6 mb-8 grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4">
-        <p className="m-0 text-[.88rem] text-muted">
-          {meta} ·{" "}
-          <a href={item.url} className="underline-offset-[3px]">Read the original</a>
-        </p>
-        {item.impressionId !== null && <Thumbs impressionId={item.impressionId} initial={item.thumb} disabled={!owner} />}
-      </div>
+      <p className="-mt-6 mb-8 text-[.88rem] text-muted">
+        {meta} ·{" "}
+        <a href={item.url} className="underline-offset-[3px]">Read the original</a>
+      </p>
       <article className="reader" dangerouslySetInnerHTML={{ __html: sanitizeArticle(item.contentHtml, item.url) }} />
+      {item.impressionId !== null && <Thumbs impressionId={item.impressionId} initial={item.thumb} disabled={!owner} className="mt-8" />}
     </Page>
   );
 }
