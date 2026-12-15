@@ -10,6 +10,9 @@ import { preview, seedFromYaml, subscribe } from "./sources";
 
 const NOW = new Date("2026-10-27T10:30:00Z");
 const client = new PoliteClient({ fetch: (async () => new Response("", { status: 404 })) as typeof fetch });
+// A 64px PNG header: enough for the icon lookup to measure it.
+const iconPng = () => new Response(new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 64, 0, 0, 0, 64]),
+  { headers: { "content-type": "image/png" } });
 const raw = (url: string, o: Partial<RawItem> = {}): RawItem => ({ url, title: "A Post", author: null, publishedAt: null, text: "word ".repeat(300), html: null, ...o });
 
 /** discover() knows the URLs in `known`; fetch() returns items[config.url], or throws the error stored there. */
@@ -212,6 +215,7 @@ test("ingest saves the source icon, and looks again only after 30 days", async (
   const web = new PoliteClient({ sleep: async () => {}, fetch: (async (input: string | URL | Request) => {
     const u = String(input);
     if (u === "https://a.dev/") homepages.push(u);
+    if (u === "https://a.dev/i.png") return iconPng();
     return u === "https://a.dev/" ? new Response('<link rel="icon" href="/i.png">') : new Response("", { status: 404 });
   }) as typeof fetch });
   await subscribe(t.db, "https://a.dev", web, [fake], NOW);
@@ -229,7 +233,8 @@ test("a failed icon recheck keeps the old icon", async () => {
   const adapters = new Map([["fake", fake as Adapter]]);
   let up = true;
   const web = new PoliteClient({ sleep: async () => {}, fetch: (async (input: string | URL | Request) =>
-    String(input) === "https://a.dev/" && up ? new Response('<link rel="icon" href="/i.png">') : new Response("", { status: 503 })) as typeof fetch });
+    String(input) === "https://a.dev/i.png" ? iconPng()
+      : String(input) === "https://a.dev/" && up ? new Response('<link rel="icon" href="/i.png">') : new Response("", { status: 503 })) as typeof fetch });
   await subscribe(t.db, "https://a.dev", web, [fake], NOW);
   await ingestAll(t.db, web, adapters, NOW);
   up = false;
