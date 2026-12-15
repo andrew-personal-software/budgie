@@ -102,12 +102,6 @@ export async function readHistory(db: Db): Promise<{ day: string; reads: Read[] 
   return [...days].map(([day, reads]) => ({ day, reads }));
 }
 
-export async function archiveRows(db: Db, now: Date): Promise<{ day: string; n: number }[]> {
-  return db<{ day: string; n: number }[]>`
-    SELECT s.issue_date::text AS day, count(m.id)::int AS n FROM issues s LEFT JOIN impressions m ON m.issue_id = s.id
-    WHERE s.status = 'ok' AND s.issue_date <= ${lastLiveDate(now)} GROUP BY s.id ORDER BY s.issue_date DESC`;
-}
-
 export type SourceRow = {
   id: number; title: string; input_url: string; site_domain: string; adapter: string;
   /** Moves on every fetch, failed or not. */
