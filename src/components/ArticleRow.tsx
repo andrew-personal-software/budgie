@@ -11,7 +11,7 @@ type Props = {
   href: string; title: string; imageUrl: string | null;
   /** Names the letter tile when there is no picture. */
   label: string;
-  /** How far into the post the viewer got in the reader, 0..1; no bar when undefined (never started). */
+  /** How far into the post the viewer got in the reader, 0..1; no bar when undefined (never started) or `done`. */
   position?: number;
   /** The post in budgie's reader; null when budgie can't show it. The card opens it, and it gives the check status. */
   readerHref?: string | null;
@@ -40,7 +40,7 @@ export function ArticleRow(props: Props) {
     <li className={`grid grid-cols-[3rem_minmax(0,1fr)_auto] gap-x-3 sm:grid-cols-[4rem_minmax(0,1fr)_auto] sm:gap-x-4 ${size === "lg" ? "gap-y-[.35rem] py-4" : "gap-y-[.15rem] py-[.7rem]"} ${listItem}`}>
       <div className="col-start-1 row-span-2 row-start-1 flex flex-col gap-[.35rem] self-start">
         <Preview src={imageUrl} label={label} href={open} />
-        {position !== undefined && <ProgressBar position={position} />}
+        {position !== undefined && !done && <ProgressBar position={position} />}
       </div>
       {size === "lg" ? (
         <h2 className="col-start-2 row-start-1 m-0 self-start text-[1.22rem] leading-[1.35] font-medium wrap-break-word">{link}</h2>
