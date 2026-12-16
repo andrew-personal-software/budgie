@@ -10,12 +10,12 @@ test("migrate creates every table", async () => {
   const rows = await t.db<{ table_name: string }[]>`
     SELECT table_name FROM information_schema.tables WHERE table_schema = ${t.schema} ORDER BY table_name`;
   expect(rows.map((r) => r.table_name)).toEqual([
-    "embeddings", "events", "impressions", "issues", "item_sources", "items", "ranker_models", "reading_progress", "schema_version", "source_events", "sources",
+    "embeddings", "events", "impressions", "issues", "item_sources", "items", "list_events", "list_items", "ranker_models", "reading_progress", "schema_version", "source_events", "sources",
   ]);
   const [col] = await t.db`SELECT udt_name FROM information_schema.columns
     WHERE table_schema = ${t.schema} AND table_name = 'embeddings' AND column_name = 'vector'`;
   expect(col.udt_name).toBe("vector");
-  expect(await migrate(t.db)).toEqual({ from: 8, to: 8 });
+  expect(await migrate(t.db)).toEqual({ from: 9, to: 9 });
 });
 
 test("migration 6 unchecks Cloudflare reader copies the backfill refills, and nothing else", async () => {

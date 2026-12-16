@@ -73,7 +73,7 @@ test("readerItem: latest impression and thumb, none for an item never in an issu
 
   expect(await readerItem(t.db, 1)).toEqual({
     id: 1, url: "https://a.dev/1", title: "One", author: "Ada", source: "Blog", publishedAt: new Date("2026-12-01T00:00:00Z"),
-    length: "3 min", readable: true, contentHtml: "<p>x</p>", impressionId: latest, thumb: "up",
+    readable: true, contentHtml: "<p>x</p>", impressionId: latest, thumb: "up",
   });
   expect(await readerItem(t.db, 2)).toMatchObject({ readable: false, contentHtml: null, impressionId: null, thumb: null, source: "Blog" });
   expect(await readerItem(t.db, 99)).toBeNull();

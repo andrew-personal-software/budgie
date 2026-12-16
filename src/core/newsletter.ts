@@ -1,9 +1,9 @@
 import { ET, lastLiveDate } from "./clock";
 import type { Db } from "./db";
-import { type Issue, issueOn, issuePosts, lengthLabel, type Media, type Post } from "./posts";
+import { type Issue, issueOn, issuePosts, type Post } from "./posts";
 import { readableSql, readerPath } from "./reader";
 
-export type SourceEvent = { type: "added" | "removed"; at: Date; sourceId: number; title: string };
+export type SourceEvent = { type: "added" | "removed"; at: Date; sourceId: number; title: string; domain: string; icon: string | null };
 export type Paged<T> = { rows: T[]; page: number; pages: number; total: number };
 
 export const ARTICLES_PER_PAGE = 30;
@@ -37,7 +37,7 @@ export async function pastDay(db: Db, now: Date, day: string, secret: string): P
 export async function sourceEvents(db: Db, now: Date, days?: string[]): Promise<Map<string, SourceEvent[]>> {
   const rows = await db<(SourceEvent & { day: string; id: number })[]>`
     SELECT * FROM (
-      SELECT e.id, e.type, e.at, e.source_id AS "sourceId", s.title, (e.at AT TIME ZONE ${ET})::date::text AS day
+      SELECT e.id, e.type, e.at, e.source_id AS "sourceId", s.title, s.site_domain AS domain, s.icon_url AS icon, (e.at AT TIME ZONE ${ET})::date::text AS day
       FROM source_events e JOIN sources s ON s.id = e.source_id
     ) e WHERE at <= ${now} ${days ? db`AND day = ANY(${days}::text[])` : db``} ORDER BY at, id`;
   const out = new Map<string, SourceEvent[]>();
@@ -53,7 +53,7 @@ export type SourceInfo = {
   addedAt: Date; removedAt: Date | null;
 };
 export type Article = {
-  id: number; url: string; title: string; author: string | null; length: string; date: Date;
+  id: number; url: string; title: string; author: string | null; date: Date;
   isTeaser: boolean; readerHref: string | null; imageUrl: string | null;
 };
 
@@ -77,7 +77,6 @@ export async function sourceArticles(db: Db, id: number, page: number, perPage =
       page, pages: Math.max(1, Math.ceil(n / perPage)), total: n,
       rows: rows.map((r) => ({
         id: r.id, url: r.url, title: r.title, author: r.author, date: r.date, isTeaser: r.is_teaser,
-        length: lengthLabel(r as { kind: string; word_count: number; media: Media }),
         readerHref: r.readable ? readerPath(r.id) : null,
         imageUrl: r.media?.thumbnail_url ?? r.media?.image_url ?? s.icon_url ?? null,
       })),

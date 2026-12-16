@@ -28,10 +28,10 @@ Secrets are in `/etc/budgie/budgie.env` (`.env.example`). Every push to `main` d
 Authentik signs you in, like sparrow and crow. Caddy (hawk `AUTH=authentik`) checks the session and sends `X-Authentik-Username`, `X-Authentik-Groups` and `X-Budgie-Proxy-Secret`. Budgie trusts the headers only when the secret matches `BUDGIE_PROXY_SECRET` (`src/core/auth.ts`, `src/proxy.ts`).
 
 - Group `budgie-admin` is the owner: thumbs, Activity, adding and removing sources, and clicks count as reads.
-- Group `budgie-user` can read the pages. Other users get 403.
+- Group `budgie-user` can read the pages, and keep their own Saved posts and Queue. Other users get 403.
 - No sign-in: `/api/version`, `/healthz`, and the email's `/e` and `/re` links (hawk `AUTH_OPEN`). Those links count as the owner's reads. `/re` then opens `/read`, which needs sign-in.
 - The phone share sheet sends an Authentik app password (`docs/share-shortcut.md`).
-- `/api` writes need the owner and `Content-Type: application/json` (the CSRF guard).
+- `/api` writes need the owner (any signed-in user for `/api/progress` and `/api/lists`) and `Content-Type: application/json` (the CSRF guard).
 
 Moving from the old password login (BUDGIE-21), in this order, so nobody is locked out:
 

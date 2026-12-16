@@ -4,6 +4,8 @@
   --color-paper: #ffffff;
   --color-ink: #1c2733;
   --color-muted: #5b6b7a;
+  /* Lighter than muted: the title of a post already opened. */
+  --color-faint: #87949f;
   --color-rule: #d3dce3;
   --color-pine: #2f6f5e;
   --color-pine-soft: #dcebe5;
