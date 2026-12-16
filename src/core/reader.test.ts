@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { isReadable, READER_MIN_WORDS, readableSql, readerCoverage, readerHtml, readerItem, readerResult, readerPath, sanitizeArticle } from "./reader";
+import { heroImage, imageKey, isReadable, READER_MIN_WORDS, readableSql, readerCoverage, readerHtml, readerItem, readerResult, readerPath, sanitizeArticle } from "./reader";
 import { testDb } from "./testdb";
 
 const BASE = "https://blog.example.com/posts/a";
@@ -23,6 +23,42 @@ test("lazy-load images use data-src and data-srcset", () => {
   expect(out).toContain('src="https://blog.example.com/real.jpg"');
   expect(out).toContain("https://blog.example.com/r2.jpg 2x");
   expect(out).not.toContain("data:image");
+});
+
+test("links to the page's own #fragments are unwrapped; a bare permalink mark goes", () => {
+  const out = sanitizeArticle(`<h2><a href="${BASE}#one">One</a></h2><h2 id="b">Two <a class="anchor" href="#b">#</a></h2>
+    <h3>Three<a href="#c"><svg></svg></a></h3><p>Footnote. <a href="#fnref1">↩︎</a></p><p>Note <a href="#fn1">[1]</a>, <a href="/posts/b#x">other post</a>, <a href="${BASE}">this post</a></p>`, BASE);
+  expect(out).toContain("<h2>One</h2>");
+  expect(out).toContain("<h2>Two </h2>");
+  expect(out).toContain("<h3>Three</h3>");
+  expect(out).toContain("<p>Footnote. </p>");
+  expect(out).toContain("Note [1],");
+  expect(out).toContain('<a href="https://blog.example.com/posts/b#x"');
+  expect(out).toContain(`<a href="${BASE}"`);
+  expect(sanitizeArticle(out, BASE)).toBe(out);
+});
+
+test("imageKey: the same picture at any size or behind a proxy", () => {
+  const key = "e9013a26-1536x600.png";
+  expect(imageKey(`https://cdn.sanity.io/images/p/${key}?w=3840&q=75`)).toBe(imageKey(`https://cdn.sanity.io/images/p/${key}`));
+  expect(imageKey("https://x.com/wp-content/uploads/hero-1024x768.jpg")).toBe("hero.jpg");
+  expect(imageKey("https://x.com/a/hero@2x.JPG")).toBe("hero.jpg");
+  expect(imageKey("https://substackcdn.com/image/fetch/w_1456,c_limit/https%3A%2F%2Fsubstack-post-media.s3.amazonaws.com%2Fpublic%2Fimages%2Fabc.png"))
+    .toBe("abc.png");
+  expect(imageKey("https://x.com/_next/image?url=%2Fimg%2Fhero.png&w=1080")).toBe("hero.png");
+  expect(imageKey("https://blog.x.com/_image?href=https%3A%2F%2Fblog.x.com%2Fmedia%2F01ABC.png&w=1999")).toBe("01abc.png");
+  expect(imageKey(`https://cn.uber.com/image-proc/resizecrop/width=24/srcb64=${Buffer.from("https://tb.uber.com/a/hero.png").toString("base64url")}`)).toBe("hero.png");
+  expect(imageKey("https://x.com/media/hero-1600x900-crop-sharpen50.png")).toBe(imageKey("https://x.com/media/hero-300x.png"));
+  expect(imageKey("not a url")).toBeNull();
+});
+
+test("heroImage: the share picture, unless the article already shows it", () => {
+  const hero = "https://cdn.x.com/hero-1200x630.png";
+  expect(heroImage(hero, "<p>Text</p>", BASE)).toBe(hero);
+  expect(heroImage(hero, null, BASE)).toBe(hero);
+  expect(heroImage(null, "<p>Text</p>", BASE)).toBeNull();
+  expect(heroImage(hero, '<img src="https://cdn.x.com/hero.png">', BASE)).toBeNull();
+  expect(heroImage(hero, '<img src="/other.png" srcset="https://cdn.x.com/hero-600x315.png 1x">', BASE)).toBeNull();
 });
 
 test("readerHtml: null below the minimum, idempotent above it", () => {
@@ -73,10 +109,21 @@ test("readerItem: latest impression and thumb, none for an item never in an issu
 
   expect(await readerItem(t.db, 1)).toEqual({
     id: 1, url: "https://a.dev/1", title: "One", author: "Ada", source: "Blog", publishedAt: new Date("2026-12-01T00:00:00Z"),
-    readable: true, contentHtml: "<p>x</p>", impressionId: latest, thumb: "up",
+    readable: true, contentHtml: "<p>x</p>", hero: null, impressionId: latest, thumb: "up",
   });
   expect(await readerItem(t.db, 2)).toMatchObject({ readable: false, contentHtml: null, impressionId: null, thumb: null, source: "Blog" });
   expect(await readerItem(t.db, 99)).toBeNull();
+});
+
+test("readerItem: hero is the share picture, not one another post shares", async () => {
+  await t.db`INSERT INTO items (id, canonical_url, url, title, site_domain, first_seen_at, content_html, media) VALUES
+    (1, 'a', 'https://a.dev/1', 'One', 'a.dev', now(), '<p>x</p>', ${t.db.json({ image_url: "https://a.dev/one.png" })}),
+    (2, 'b', 'https://a.dev/2', 'Two', 'a.dev', now(), '<p>x</p>', ${t.db.json({ image_url: "https://a.dev/logo.png" })}),
+    (3, 'c', 'https://a.dev/3', 'Three', 'a.dev', now(), '<p>x</p>', ${t.db.json({ image_url: "https://a.dev/logo.png" })}),
+    (4, 'd', 'https://a.dev/4', 'Four', 'a.dev', now(), '<img src="/one.png">', NULL)`;
+  expect((await readerItem(t.db, 1))?.hero).toBe("https://a.dev/one.png");
+  expect((await readerItem(t.db, 2))?.hero).toBeNull();
+  expect((await readerItem(t.db, 4))?.hero).toBeNull();
 });
 
 test("readerCoverage: newest 20 checked articles per source; unchecked, videos and teasers don't count", async () => {

@@ -143,6 +143,27 @@ export function firstImage(html: string | null, base: string): string | null {
   return null;
 }
 
+const squash = (s: string) => s.replace(/\s+/g, " ").trim();
+const LEAD_MIN_WORDS = 8;
+
+/**
+ * The page's own summary (JSON-LD, og: or meta description) where the page shows it as a note or dek outside the article
+ * Readability found: the smallest element whose whole text is that summary. Null when the article has it, or nothing matches.
+ */
+function leadIn(doc: Document, ld: Record<string, unknown>[], articleText: string): string | null {
+  const said = [...ld.map((n) => n.description), meta(doc, "og:description"), meta(doc, "description")]
+    .filter((d): d is string => typeof d === "string" && wordCount(d) >= LEAD_MIN_WORDS).map(squash);
+  const have = squash(articleText);
+  const wanted = [...new Set(said)].filter((d) => !have.includes(d));
+  if (!wanted.length) return null;
+  const visible = doc.body?.cloneNode(true) as HTMLElement | undefined;
+  visible?.querySelectorAll("script,style,noscript,template").forEach((el) => el.remove());
+  const matches = [...(visible?.querySelectorAll("p,div,section,aside,blockquote,header") ?? [])]
+    .filter((el) => wanted.includes(squash(el.textContent ?? "")));
+  const el = matches.at(-1); // document order puts the innermost last
+  return el ? (el.tagName === "P" ? el.outerHTML : `<p>${el.innerHTML}</p>`) : null;
+}
+
 /** Title, author, date, main text and canonical link of an article page. Never guesses a date. */
 export function extractPage(html: string, url: string): Extracted {
   const doc = parseDocument(html);
@@ -163,7 +184,8 @@ export function extractPage(html: string, url: string): Extracted {
   if (!published) published = parseDatetime(article?.publishedTime) ?? shownDate(doc, url);
   const author = ldAuthor(ld) || (metaAuthor && !/^https?:/.test(metaAuthor) ? cleanAuthors([metaAuthor]) : null) || cleanAuthors([article?.byline ?? ""]);
   const readable = !!article?.content && isProbablyReaderable(doc as unknown as Document);
-  return { title, author, publishedAt: published, text, html: readable ? (article?.content ?? null) : null, htmlReason: readable ? null : "no article found", canonicalLink, isTeaser: looksLikeTeaser(html, text),
+  const lead = readable ? leadIn(doc, ld, text) : null;
+  return { title, author, publishedAt: published, text, html: readable ? (lead ?? "") + (article?.content ?? "") : null, htmlReason: readable ? null : "no article found", canonicalLink, isTeaser: looksLikeTeaser(html, text),
     image: absoluteHttpUrl(meta(doc, "og:image") || meta(doc, "og:image:url") || meta(doc, "twitter:image"), url) };
 }
 
