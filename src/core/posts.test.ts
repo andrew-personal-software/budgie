@@ -79,7 +79,7 @@ test("Read on budgie: issue posts and Activity link only readable items", async 
 });
 
 
-test("Continue reading: the user's started, unfinished, readable posts, last read first", async () => {
+test("Continue reading: the user's opened, unfinished, readable posts, last read first", async () => {
   const html = "<p>x</p>";
   await t.db`INSERT INTO items (id, canonical_url, url, title, site_domain, first_seen_at, kind, content_html) VALUES
     (20, 'c1', 'https://a.dev/c1', 'Older', 'a.dev', now(), 'article', ${html}),
@@ -90,9 +90,9 @@ test("Continue reading: the user's started, unfinished, readable posts, last rea
     ('u', 20, 0.3, now() - interval '1 hour'), ('u', 21, 0.6, now()), ('u', 22, 0.99, now()), ('u', 23, 0, now()),
     ('u', 13, 0.5, now()), ('other', 10, 0.5, now())`;
   const rows = await unfinishedReads(t.db, "u");
-  expect(rows.map((r) => [r.title, r.readerHref])).toEqual([["Newer", "/read/21"], ["Older", "/read/20"]]);
-  expect(rows[0].position).toBeCloseTo(0.6);
-  expect(await unfinishedReads(t.db, "u", 1)).toHaveLength(1);
+  // Opened but not scrolled (0) counts; finished (0.99) doesn't.
+  expect(rows.map((r) => r.readerHref)).toEqual(["/read/23", "/read/21", "/read/20"]);
+  expect(rows[1].position).toBeCloseTo(0.6);
 });
 
 test("lastIngestDue: the newest 06:00/18:00 ET ingest that has had an hour to finish", () => {

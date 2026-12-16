@@ -148,7 +148,6 @@ export type ReaderItem = {
   author: string | null;
   source: string;
   publishedAt: Date | null;
-  length: string;
   readable: boolean;
   contentHtml: string | null;
   impressionId: number | null;
@@ -170,7 +169,7 @@ export async function readerItem(db: Db, itemId: number): Promise<ReaderItem | n
   const thumb = r.impression_id ? ((await latestThumbs(db, [r.id])).get(r.id) ?? null) : null;
   return {
     id: r.id, url: r.url, title: r.title, author: r.author, source: r.source, publishedAt: r.published_at,
-    length: lengthLabel(r as { kind: string; word_count: number; media: Media }), readable: r.readable, contentHtml: r.content_html,
+    readable: r.readable, contentHtml: r.content_html,
     impressionId: r.impression_id, thumb,
   };
 }

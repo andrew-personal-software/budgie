@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { ReadingProgress } from "@/components/ReadingProgress";
+import { SaveButton } from "@/components/SaveButton";
 import { Thumbs } from "@/components/Thumbs";
 import { Page } from "@/components/ui";
+import { listsOf, openInReader } from "@/core/lists";
 import { etFormat } from "@/core/posts";
 import { readingPosition } from "@/core/progress";
 import { readerItem, sanitizeArticle } from "@/core/reader";
@@ -29,17 +31,25 @@ export default async function Reader({ params }: Props) {
   if (!item.readable || !item.contentHtml) redirect(item.url);
   const viewer = await currentViewer();
   const owner = viewer?.owner ?? false;
+  // Opening a post takes it off the Queue and puts it in Continue reading.
+  if (viewer) await openInReader(db(), viewer.username, item.id, new Date());
   const position = viewer ? await readingPosition(db(), viewer.username, item.id) : 0;
-  const meta = [item.source, item.author, item.publishedAt ? date.format(item.publishedAt) : null, item.length].filter(Boolean).join(", ");
+  const lists = viewer ? ((await listsOf(db(), viewer.username, [item.id])).get(item.id) ?? []) : null;
+  const meta = [item.source, item.author, item.publishedAt ? date.format(item.publishedAt) : null].filter(Boolean).join(", ");
   return (
     <Page title={item.title}>
-      <p className="-mt-6 mb-8 text-[.88rem] text-muted">
-        {meta} ·{" "}
-        <a href={item.url} className="underline-offset-[3px]">Read the original</a>
+      <p className="-mt-6 mb-1 text-[.88rem] text-muted">{meta}</p>
+      <p className="mb-8 text-[.88rem]">
+        <a href={item.url} className="text-pine underline-offset-[3px] hover:underline">Read the original</a>
       </p>
       <article className="reader" dangerouslySetInnerHTML={{ __html: sanitizeArticle(item.contentHtml, item.url) }} />
       {viewer && <ReadingProgress itemId={item.id} initial={position} />}
-      {item.impressionId !== null && <Thumbs impressionId={item.impressionId} initial={item.thumb} disabled={!owner} className="mt-8" />}
+      {(item.impressionId !== null || lists) && (
+        <div className="mt-10 flex flex-wrap items-center gap-2 border-t border-rule pt-6">
+          {item.impressionId !== null && <Thumbs impressionId={item.impressionId} initial={item.thumb} disabled={!owner} />}
+          {lists && <SaveButton itemId={item.id} initial={lists} />}
+        </div>
+      )}
     </Page>
   );
 }

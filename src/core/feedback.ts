@@ -49,6 +49,17 @@ export async function recordClick(db: Db, impressionId: number, ua: string | nul
   return { url: row.url, itemId: row.item_id };
 }
 
+/**
+ * Opening the original from a card that has no impression (`/o/<id>`): the item's URL, or null for an unknown item. Logs a
+ * click (a read) only for the owner and a real browser.
+ */
+export async function recordOpen(db: Db, itemId: number, ua: string | null, now: Date, owner: boolean): Promise<string | null> {
+  const [item] = await db<{ url: string }[]>`SELECT url FROM items WHERE id = ${itemId}`;
+  if (!item) return null;
+  if (owner && !isScanner(ua)) await db`INSERT INTO events (type, item_id, created_at, user_agent) VALUES ('click', ${itemId}, ${now}, ${ua})`;
+  return item.url;
+}
+
 export async function recordPageView(db: Db, issueId: number, ua: string | null, now: Date): Promise<void> {
   await db`INSERT INTO events (type, issue_id, created_at, user_agent) VALUES ('page_view', ${issueId}, ${now}, ${ua})`;
 }

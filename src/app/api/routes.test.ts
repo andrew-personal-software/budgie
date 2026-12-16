@@ -15,6 +15,9 @@ setAdapters([{
 
 const feedback = await import("./feedback/route");
 const progress = await import("./progress/route");
+const lists = await import("./lists/route");
+const list = await import("./lists/[list]/route");
+const open = await import("../o/[itemId]/route");
 const days = await import("./days/[day]/route");
 const sources = await import("./sources/route");
 const preview = await import("./sources/preview/route");
@@ -81,6 +84,46 @@ test("progress: any signed-in user, JSON, known item; saved under their name", a
   expect((await progress.POST(req("/api/progress", readerUser, { item_id: 1, position: 0.4 }))).status).toBe(204);
   const rows = await t.db`SELECT username, position FROM reading_progress`;
   expect(rows.map((r) => ({ ...r }))).toEqual([{ username: "andrew", position: 0.4 }]);
+});
+
+test("lists: any signed-in user, JSON, known item and list; read back under their name", async () => {
+  const body = { item_id: 1, list: "queue", on: true };
+  expect((await lists.POST(req("/api/lists", JSON_HEADERS, body))).status).toBe(401);
+  expect((await lists.POST(req("/api/lists", SIGNED_IN, body))).status).toBe(415);
+  expect((await lists.POST(req("/api/lists", readerUser, { ...body, list: "later" }))).status).toBe(422);
+  expect((await lists.POST(req("/api/lists", readerUser, { ...body, on: "yes" }))).status).toBe(422);
+  expect((await lists.POST(req("/api/lists", readerUser, { ...body, item_id: 999 }))).status).toBe(404);
+  expect((await lists.POST(req("/api/lists", readerUser, { ...body, item_id: 3_000_000_000 }))).status).toBe(404);
+  expect(await (await lists.POST(req("/api/lists", readerUser, body))).json()).toEqual({ lists: ["queue"] });
+  const get = (name: string, headers: Record<string, string>) =>
+    list.GET(new Request("http://x", { headers }), { params: Promise.resolve({ list: name }) });
+  expect((await get("queue", {})).status).toBe(401);
+  expect((await get("later", SIGNED_IN)).status).toBe(404);
+  expect((await (await get("queue", SIGNED_IN)).json()).items.map((r: { title: string }) => r.title)).toEqual(["P"]);
+  expect((await (await get("saved", SIGNED_IN)).json()).items).toEqual([]);
+});
+
+test("/o opens the original: a read for the owner, off the viewer's Queue; /c takes it off the Queue too", async () => {
+  const clicks = async () => (await t.db`SELECT count(*)::int AS n FROM events WHERE type = 'click' AND impression_id IS NULL`)[0].n;
+  const queued = async () => (await t.db`SELECT count(*)::int AS n FROM list_items WHERE list = 'queue' AND item_id = 1`)[0].n;
+  const ua = { "user-agent": "Mozilla/5.0 (iPhone)" };
+  const get = (id: string, headers: Record<string, string>) => open.GET(new Request("http://x", { headers }), { params: Promise.resolve({ itemId: id }) });
+  await t.db`INSERT INTO list_items (username, list, item_id, added_at) VALUES ('andrew', 'queue', 1, now()) ON CONFLICT DO NOTHING`;
+  const before = await clicks();
+  const reader = await get("1", { ...ua, ...SIGNED_IN, "x-authentik-groups": "budgie-user" });
+  expect(reader.status).toBe(302);
+  expect(reader.headers.get("location")).toBe("https://a.dev/p");
+  expect(await clicks()).toBe(before);
+  expect(await queued()).toBe(0);
+  await get("1", { ...ua, ...SIGNED_IN });
+  expect(await clicks()).toBe(before + 1);
+  for (const id of ["999", "x", "99999999999"]) expect((await get(id, SIGNED_IN)).status).toBe(404);
+
+  await t.db`INSERT INTO list_items (username, list, item_id, added_at) VALUES ('andrew', 'queue', 1, now())`;
+  const c = await import("../c/[token]/route");
+  await c.GET(new Request("http://x", { headers: { ...ua, ...SIGNED_IN } }), { params: Promise.resolve({ token: signLink(imp, "l") }) });
+  expect(await queued()).toBe(0);
+  await t.db`DELETE FROM events WHERE type = 'click'`;
 });
 
 test("email links made by Python still redirect and log a read", async () => {

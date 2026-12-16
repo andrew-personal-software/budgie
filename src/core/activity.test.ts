@@ -16,18 +16,22 @@ beforeAll(async () => {
   await t.db`INSERT INTO events (type, item_id, created_at) VALUES
     ('click', 1, '2026-12-12T16:00:00Z'), ('click', 2, '2026-12-14T16:00:00Z')`;
   await t.db`INSERT INTO reading_progress (username, item_id, position, updated_at) VALUES ('u', 1, 0.4, now()), ('other', 2, 0.9, now())`;
+  await t.db`INSERT INTO list_events (username, list, item_id, type, at) VALUES
+    ('u', 'saved', 2, 'added', '2026-12-13T16:00:00Z'), ('other', 'queue', 2, 'added', '2026-12-11T16:00:00Z')`;
 });
 afterAll(() => t.drop());
 
-test("activity: reads with the user's progress, and source changes, by ET day, newest first", async () => {
-  const days = await activityDays(t.db, "u", now);
-  // The future source is left out.
-  expect(days.map((d) => d.day)).toEqual(["2026-12-14", "2026-12-12", "2026-12-10"]);
-  const [clicked, both, added] = days;
-  expect(clicked.events).toEqual([]);
-  expect(clicked.reads.map((r) => [r.title, r.position])).toEqual([["Clicked", undefined]]);
-  expect(both.events).toMatchObject([{ type: "removed", sourceId: 1 }]);
-  expect(both.reads.map((r) => [r.title, r.position])).toEqual([["Started", 0.4]]);
-  expect(added.reads).toEqual([]);
-  expect(added.events).toMatchObject([{ type: "added", sourceId: 1, title: "A" }]);
+test("activity: by ET day, newest first; each day's actions grouped by post and by source, last touched first", async () => {
+  await t.db`INSERT INTO list_events (username, list, item_id, type, at) VALUES ('u', 'queue', 2, 'added', '2026-12-14T15:00:00Z')`;
+  const days = await activityDays(t.db, { username: "u", owner: true }, now);
+  // The future source and the other user's queue are left out.
+  expect(days.map((d) => [d.day, d.count])).toEqual([["2026-12-14", 2], ["2026-12-13", 1], ["2026-12-12", 2], ["2026-12-10", 1]]);
+  const [clicked, saved, both, added] = days;
+  // Queued at 15:00, then read at 16:00: one card for the post, oldest action first.
+  expect(clicked.groups).toMatchObject([{ type: "post", post: { itemId: 2, title: "Clicked" }, actions: ["queued", "read"] }]);
+  expect(saved.groups).toMatchObject([{ type: "post", post: { itemId: 2, lists: [] }, actions: ["saved"] }]);
+  // Read at 16:00 after the 15:00 removal, so the post comes first; the user's progress rides on its card.
+  expect(both.groups.map((g) => [g.type, g.actions])).toEqual([["post", ["read"]], ["source", ["removed"]]]);
+  expect(both.groups[0]).toMatchObject({ post: { title: "Started", position: 0.4 } });
+  expect(added.groups).toMatchObject([{ type: "source", source: { id: 1, title: "A", domain: "a.dev" }, actions: ["added"] }]);
 });

@@ -69,7 +69,7 @@ export async function issuePosts(db: Db, issueId: number, secret: string): Promi
 }
 
 export type Read = {
-  itemId: number; url: string; title: string; source: string; author: string | null; length: string; readAt: Date; readerHref: string | null;
+  itemId: number; url: string; title: string; source: string; author: string | null; readAt: Date; readerHref: string | null;
   /** As `Post.imageUrl`. */
   imageUrl: string | null;
 };
@@ -94,7 +94,7 @@ export async function readActivity(db: Db): Promise<{ day: string; reads: Read[]
     if (!days.has(day)) days.set(day, []);
     days.get(day)!.push({
       itemId: r.id, url: r.url, title: r.title, source: r.source ?? r.site_domain, author: r.author,
-      length: lengthLabel(r as { kind: string; word_count: number; media: Media }), readAt: r.created_at,
+      readAt: r.created_at,
       readerHref: r.readable ? readerPath(r.id) : null, imageUrl: previewUrl(r.media, r.icon),
     });
   }
@@ -102,26 +102,27 @@ export async function readActivity(db: Db): Promise<{ day: string; reads: Read[]
 }
 
 export type Unfinished = {
-  title: string; source: string; author: string | null; length: string; readerHref: string;
+  itemId: number; url: string; title: string; source: string; author: string | null; readerHref: string;
+  /** The original, through `/o/<id>` (`originalPath`). */
+  originalHref: string;
   /** As `Post.imageUrl`. */
   imageUrl: string | null;
   /** How far down the reader got, 0..1. */
   position: number;
 };
 
-/** Posts `username` started in the reader and didn't finish, last read first. */
-export async function unfinishedReads(db: Db, username: string, limit = 5): Promise<Unfinished[]> {
+/** Posts `username` opened in the reader and didn't finish, last read first, queued ones too (the page hides those). */
+export async function unfinishedReads(db: Db, username: string): Promise<Unfinished[]> {
   const rows = await db`
-    SELECT i.id, i.title, i.author, i.kind, i.word_count, i.media, p.position,
+    SELECT i.id, i.url, i.title, i.author, i.media, p.position,
       coalesce(s1.title, i.site_domain) AS source, s1.icon_url AS icon
     FROM reading_progress p JOIN items i ON i.id = p.item_id
     LEFT JOIN LATERAL (SELECT x.title, x.icon_url FROM item_sources y JOIN sources x ON x.id = y.source_id
       WHERE y.item_id = i.id ORDER BY y.seen_at LIMIT 1) s1 ON true
-    WHERE p.username = ${username} AND p.position > 0 AND p.position < ${FINISHED} AND ${readableSql(db)}
-    ORDER BY p.updated_at DESC, i.id DESC LIMIT ${limit}`;
+    WHERE p.username = ${username} AND p.position < ${FINISHED} AND ${readableSql(db)}
+    ORDER BY p.updated_at DESC, i.id DESC`;
   return rows.map((r) => ({
-    title: r.title, source: r.source, author: r.author,
-    length: lengthLabel(r as { kind: string; word_count: number; media: Media }),
+    itemId: r.id, url: r.url, originalHref: `/o/${r.id}`, title: r.title, source: r.source, author: r.author,
     readerHref: readerPath(r.id), imageUrl: previewUrl(r.media, r.icon), position: r.position,
   }));
 }
