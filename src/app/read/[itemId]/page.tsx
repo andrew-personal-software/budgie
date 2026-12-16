@@ -42,6 +42,7 @@ export default async function Reader({ params }: Props) {
       <p className="mb-8 text-[.88rem]">
         <a href={item.url} className="text-pine underline-offset-[3px] hover:underline">Read the original</a>
       </p>
+      {item.hero && <img src={item.hero} alt="" referrerPolicy="no-referrer" className="mb-8 w-full max-w-[68ch] rounded-lg" />}
       <article className="reader" dangerouslySetInnerHTML={{ __html: sanitizeArticle(item.contentHtml, item.url) }} />
       {viewer && <ReadingProgress itemId={item.id} initial={position} />}
       {(item.impressionId !== null || lists) && (

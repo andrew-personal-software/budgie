@@ -83,6 +83,18 @@ test("html: Readability's article, or null when it finds none", () => {
   expect(extractPage(html("article.html"), "https://summary.example.com/posts/article").htmlReason).toBeNull();
 });
 
+test("html: the page's description goes first when the page shows it outside the article", () => {
+  const body = `<p>${"Article words that make Readability pick this block. ".repeat(40)}</p>`;
+  const note = "This post is part of a pair about after-hours projects. See also: the other one.";
+  const page = (head: string, outside: string) =>
+    extractPage(`<html><head>${head}</head><body><main><div class="note"><div><p>${outside}</p></div></div><div><article>${body}${body}</article></div></main></body></html>`, "https://a.dev/p").html!;
+  const ld = `<script type="application/ld+json">${JSON.stringify({ "@type": "BlogPosting", description: note })}</script>`;
+  expect(page(ld, note.replace("the other one", '<a href="/q">the other one</a>'))).toMatch(/^<p>This post is part of a pair.*<a href="\/q">the other one<\/a>/);
+  expect(page(`<meta name="description" content="${note}">`, note)).toMatch(/^<p>This post/);
+  expect(page(ld, "Something else entirely, shown above the article here.")).not.toContain("part of a pair");
+  expect(page(`<meta name="description" content="Too short to trust">`, "Too short to trust")).not.toContain("Too short");
+});
+
 test("page image: og:image, then twitter:image, resolved; non-http is null", () => {
   const page = (head: string) => extractPage(`<html><head>${head}</head><body><p>Hi.</p></body></html>`, "https://x.com/p/");
   expect(page('<meta property="og:image" content="/a.png">').image).toBe("https://x.com/a.png");

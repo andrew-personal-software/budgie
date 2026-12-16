@@ -1,7 +1,7 @@
 import sanitizeHtml from "sanitize-html";
 import type { Db } from "./db";
 import { latestThumbs } from "./feedback";
-import { htmlToText, wordCount } from "./ingest/extract";
+import { htmlToText, parseDocument, wordCount } from "./ingest/extract";
 import { lengthLabel, type Media } from "./length";
 
 // Below this many words an extraction is junk or a stub: the post links to the original instead.
@@ -57,6 +57,22 @@ function absoluteSrcset(srcset: string | undefined, base: string): string | null
 const defined = (o: Record<string, string | null | undefined>) =>
   Object.fromEntries(Object.entries(o).filter(([, v]) => v != null)) as Record<string, string>;
 
+// What a heading's permalink or a footnote's back-link shows when it isn't an icon: Hugo's "#", Sphinx's "¶", "§", "🔗", "↩".
+const ANCHOR_MARK = /^[\s#¶§🔗↩↑︎️]*$/u;
+
+/** A link to a `#fragment` of the page itself. Budgie keeps no ids, so it would only open the original in a new tab. */
+function isSelfLink(href: string | undefined, base: string): boolean {
+  if (!href?.trim()) return false;
+  if (href.trim().startsWith("#")) return true;
+  try {
+    const u = new URL(href.trim(), base);
+    const b = new URL(base);
+    return !!u.hash && u.origin === b.origin && u.pathname.replace(/\/$/, "") === b.pathname.replace(/\/$/, "") && u.search === b.search;
+  } catch {
+    return false;
+  }
+}
+
 /** The only HTML budgie shows from another site: structure, links and images, nothing that runs or styles. Idempotent. */
 export function sanitizeArticle(html: string, baseUrl: string): string {
   return sanitizeHtml(html, {
@@ -72,7 +88,10 @@ export function sanitizeArticle(html: string, baseUrl: string): string {
     allowProtocolRelative: false,
     transformTags: {
       h1: "h2",
-      a: (_tag, a) => ({ tagName: "a", attribs: defined({ href: absolute(a.href, baseUrl), target: "_blank", rel: "noopener noreferrer" }) }),
+      // A self-link loses its attributes: a bare "#" is then dropped below, and the rest unwrapped after sanitizing.
+      a: (_tag, a) => isSelfLink(a.href, baseUrl)
+        ? { tagName: "a", attribs: {} }
+        : { tagName: "a", attribs: defined({ href: absolute(a.href, baseUrl), target: "_blank", rel: "noopener noreferrer" }) },
       img: (_tag, a) => {
         const src = absolute(a["data-src"] || a.src, baseUrl);
         return {
@@ -85,8 +104,47 @@ export function sanitizeArticle(html: string, baseUrl: string): string {
         };
       },
     },
-    exclusiveFilter: (frame) => frame.tag === "img" && !frame.attribs.src,
-  });
+    exclusiveFilter: (frame) => (frame.tag === "img" && !frame.attribs.src) || (frame.tag === "a" && !frame.attribs.href && ANCHOR_MARK.test(frame.text)),
+  }).replace(/<a>([\s\S]*?)<\/a>/g, "$1"); // only a self-link is a bare <a>, and links don't nest
+}
+
+/**
+ * What stays the same across an image's resized copies: the file name, without size suffixes (WordPress "-1024x768", Kirby
+ * "-1600x900-crop-sharpen50", "@2x"). Proxies that wrap the real URL are unwrapped first: Substack's /image/fetch/…/https%3A…,
+ * Next's ?url=, Astro's ?href=, Uber's /srcb64=<base64>.
+ */
+export function imageKey(raw: string, base?: string): string | null {
+  let u: URL;
+  let path: string;
+  try {
+    u = new URL(raw, base);
+    path = decodeURIComponent(u.pathname);
+  } catch {
+    return null;
+  }
+  for (const name of ["url", "href", "src", "image"]) {
+    const inner = u.searchParams.get(name);
+    if (inner && /^(https?:\/\/|\/)/.test(inner)) return imageKey(inner, u.href);
+  }
+  const b64 = /\/srcb64=([\w-]+)/.exec(u.pathname);
+  if (b64) return imageKey(Buffer.from(b64[1], "base64url").toString("utf8"), u.href);
+  const nested = /https?:\/\/.+$/.exec(path);
+  if (nested) return imageKey(nested[0]);
+  const file = path.split("/").filter(Boolean).pop();
+  return file ? file.toLowerCase().replace(/(-\d+x\d*(-[a-z]+\d*)*|@\dx|-scaled)(?=\.\w+$)/, "") : null;
+}
+
+/** The page's share picture to show above the article, unless the article already shows it (any size). */
+export function heroImage(imageUrl: string | null, html: string | null, baseUrl: string): string | null {
+  if (!imageUrl) return null;
+  const key = imageKey(imageUrl);
+  if (!key || !html) return imageUrl;
+  const doc = parseDocument(html);
+  for (const img of doc.querySelectorAll("img")) {
+    const urls = [img.getAttribute("src"), img.getAttribute("data-src"), ...parseSrcset(img.getAttribute("srcset") ?? "").map(([u]) => u)];
+    if (urls.some((u) => u && imageKey(u, baseUrl) === key)) return null;
+  }
+  return imageUrl;
 }
 
 /**
@@ -150,6 +208,8 @@ export type ReaderItem = {
   publishedAt: Date | null;
   readable: boolean;
   contentHtml: string | null;
+  /** The share picture to show above the article: not one the article shows, and not one another post shares (a site logo). */
+  hero: string | null;
   impressionId: number | null;
   thumb: "up" | "down" | null;
 };
@@ -158,6 +218,8 @@ export type ReaderItem = {
 export async function readerItem(db: Db, itemId: number): Promise<ReaderItem | null> {
   const [r] = await db`
     SELECT i.id, i.url, i.title, i.author, i.published_at, i.kind, i.word_count, i.media, i.content_html, ${readableSql(db)} AS readable,
+      i.media->>'image_url' AS image_url,
+      EXISTS (SELECT 1 FROM items j WHERE j.id <> i.id AND j.media->>'image_url' = i.media->>'image_url') AS image_shared,
       m.id AS impression_id, coalesce(fs.title, s1.title, i.site_domain) AS source
     FROM items i
     LEFT JOIN LATERAL (SELECT id, features FROM impressions WHERE item_id = i.id ORDER BY issue_id DESC, id DESC LIMIT 1) m ON true
@@ -170,6 +232,7 @@ export async function readerItem(db: Db, itemId: number): Promise<ReaderItem | n
   return {
     id: r.id, url: r.url, title: r.title, author: r.author, source: r.source, publishedAt: r.published_at,
     readable: r.readable, contentHtml: r.content_html,
+    hero: r.image_shared ? null : heroImage(r.image_url, r.content_html, r.url),
     impressionId: r.impression_id, thumb,
   };
 }
