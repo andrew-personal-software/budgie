@@ -37,9 +37,9 @@ export async function doneItems(db: Db, v: Viewer, itemIds: number[]): Promise<S
   return new Set(rows.map((r) => r.id));
 }
 
-/** Post cards for `itemIds` and the viewer, by item id. Unknown ids are absent. */
-export async function postCards(db: Db, v: Viewer, itemIds: number[]): Promise<Map<number, PostCard>> {
-  const username = v.username;
+/** Post cards for `itemIds` and the viewer, by item id. Unknown ids are absent. With no viewer: no lists, progress or done. */
+export async function postCards(db: Db, v: Viewer | null, itemIds: number[]): Promise<Map<number, PostCard>> {
+  const username = v?.username ?? null; // NULL matches no user's rows
   if (!itemIds.length) return new Map();
   const rows = await db`
     SELECT i.id, i.url, i.title, i.author, i.media, ${readableSql(db)} AS readable, p.position,
@@ -50,7 +50,7 @@ export async function postCards(db: Db, v: Viewer, itemIds: number[]): Promise<M
     LEFT JOIN LATERAL (SELECT x.title, x.icon_url FROM item_sources y JOIN sources x ON x.id = y.source_id
       WHERE y.item_id = i.id ORDER BY y.seen_at LIMIT 1) s1 ON true
     WHERE i.id = ANY(${itemIds}::int[])`;
-  const done = await doneItems(db, v, itemIds);
+  const done = v ? await doneItems(db, v, itemIds) : new Set<number>();
   return new Map(rows.map((r) => [r.id, {
     itemId: r.id, url: r.url, originalHref: originalPath(r.id), title: r.title, source: r.source, author: r.author, done: done.has(r.id),
     readerHref: r.readable ? readerPath(r.id) : null,

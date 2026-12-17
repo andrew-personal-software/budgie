@@ -15,7 +15,7 @@ test("migrate creates every table", async () => {
   const [col] = await t.db`SELECT udt_name FROM information_schema.columns
     WHERE table_schema = ${t.schema} AND table_name = 'embeddings' AND column_name = 'vector'`;
   expect(col.udt_name).toBe("vector");
-  expect(await migrate(t.db)).toEqual({ from: 9, to: 9 });
+  expect(await migrate(t.db)).toEqual({ from: 10, to: 10 });
 });
 
 test("migration 6 unchecks Cloudflare reader copies the backfill refills, and nothing else", async () => {
@@ -34,4 +34,20 @@ test("migration 6 unchecks Cloudflare reader copies the backfill refills, and no
     { id: 3, content_html: "<p>c</p>", checked: true },
   ]);
   await t.db`DELETE FROM impressions; DELETE FROM issues; DELETE FROM items`.simple();
+});
+
+test("search column: weights title A, meta B, body C; dotted domain parts; huge text still inserts", async () => {
+  await t.db`INSERT INTO items (id, canonical_url, url, title, author, site_domain, first_seen_at, text) VALUES
+    (50, 's50', 'https://blog.cloudflare.com/k', 'Kafka tuning', 'Ann Lee', 'blog.cloudflare.com', now(), 'consumer lag')`;
+  const [r] = await t.db`SELECT search @@ to_tsquery('english', 'cloudflare') AS dom,
+      ts_filter(search, '{a}') @@ to_tsquery('english', 'kafka') AS a,
+      ts_filter(search, '{b}') @@ to_tsquery('english', 'lee') AS b,
+      ts_filter(search, '{c}') @@ to_tsquery('english', 'lag') AS c
+    FROM items WHERE id = 50`;
+  expect(r).toEqual({ dom: true, a: true, b: true, c: true });
+  const huge = Array.from({ length: 300000 }, (_, i) => `w${i.toString(36)}`).join(" ");
+  expect(huge.length).toBeGreaterThan(1_500_000);
+  await t.db`INSERT INTO items (id, canonical_url, url, title, site_domain, first_seen_at, text)
+    VALUES (51, 's51', 'https://a.dev/huge', 'Huge', 'a.dev', now(), ${huge})`;
+  await t.db`DELETE FROM items WHERE id IN (50, 51)`;
 });

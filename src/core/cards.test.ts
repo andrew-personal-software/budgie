@@ -26,3 +26,11 @@ test("done: finished in the reader, or opened when budgie can't show it (owner c
   const cards = await postCards(t.db, { username: "u", owner: true }, all);
   expect([...cards.values()].map((c) => [c.itemId, c.done, c.originalHref])).toEqual(expect.arrayContaining([[1, true, "/o/1"], [2, false, "/o/2"]]));
 });
+
+test("no viewer: no lists, no progress, nothing done", async () => {
+  await t.db`INSERT INTO list_items (username, list, item_id, added_at) VALUES ('u', 'saved', 1, now())`;
+  const cards = await postCards(t.db, null, [1, 2]);
+  expect([...cards.values()].map((c) => [c.itemId, c.lists, c.position, c.done]).sort())
+    .toEqual([[1, [], undefined, false], [2, [], undefined, false]]);
+  expect((await postCards(t.db, { username: "u", owner: true }, [1])).get(1)!.lists).toEqual(["saved"]);
+});

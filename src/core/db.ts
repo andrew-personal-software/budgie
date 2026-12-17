@@ -167,6 +167,16 @@ export const MIGRATIONS: string[] = [
   );
   CREATE INDEX list_events_user_at ON list_events (username, at);
   `,
+  // 10: full-text search. Title weighs A; author and site (also split on dots, so "cloudflare" finds blog.cloudflare.com) B;
+  // body C, capped so the vector stays under the 1 MB limit and inside the 16383 word positions. Source names join in at search time.
+  `
+  ALTER TABLE items ADD COLUMN search tsvector GENERATED ALWAYS AS (
+    setweight(to_tsvector('english', title), 'A') ||
+    setweight(to_tsvector('english', coalesce(author, '') || ' ' || site_domain || ' ' || replace(site_domain, '.', ' ')), 'B') ||
+    setweight(to_tsvector('english', left(text, 100000)), 'C')
+  ) STORED;
+  CREATE INDEX items_search ON items USING gin (search);
+  `,
 ];
 
 // Local dev and tests use the container from scripts/dev.sh. Deploys set DATABASE_URL.
