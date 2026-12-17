@@ -44,3 +44,8 @@ export function rss(entries: { id: string; title: string; link: string; date: st
     `<item><title>${e.title}</title><link>${e.link}</link><guid>${e.id}</guid><pubDate>${e.date}</pubDate><description>${e.body ?? "short"}</description></item>`).join("");
   return `<?xml version="1.0"?><rss version="2.0"><channel><title>${title}</title><link>https://gen.example.com/</link><description>d</description>${items}</channel></rss>`;
 }
+
+/** A podcast feed with one audio episode. */
+export const episodeFeed = `<?xml version="1.0"?><rss version="2.0"><channel><title>The Daily</title><link>https://daily.example.com/</link>
+<item><title>Ep 1</title><link>https://daily.example.com/1</link><guid>ep1</guid><pubDate>Thu, 01 Oct 2026 10:00:00 GMT</pubDate>
+<description>Notes.</description><enclosure url="https://cdn.example.com/1.mp3" type="audio/mpeg"/></item></channel></rss>`;

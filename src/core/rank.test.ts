@@ -23,4 +23,7 @@ test("video length uses its duration", () => {
   expect(lengthTerm({ ...video, duration_seconds: 1800 })).toBeGreaterThan(lengthTerm({ ...video, duration_seconds: 240 }));
   expect(lengthTerm({ ...video, duration_seconds: 600 })).toBe(0.5);
   expect(lengthTerm({ ...video, duration_seconds: null })).toBe(0.5);
+  const podcast = { ...BASE, kind: "podcast", word_count: 40 };
+  expect(lengthTerm({ ...podcast, duration_seconds: 600 })).toBe(0.5);
+  expect(lengthTerm({ ...podcast, duration_seconds: 2700 })).toBe(lengthTerm({ ...video, duration_seconds: 2700 }));
 });

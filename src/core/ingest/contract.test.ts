@@ -2,9 +2,10 @@ import { afterEach, beforeEach, expect, test } from "vitest";
 import { isReadable, READER_MIN_WORDS } from "../reader";
 import { testDb } from "../testdb";
 import type { Adapter } from "./base";
-import { FakeWeb, rss } from "./fakeweb";
+import { episodeFeed, FakeWeb, rss } from "./fakeweb";
 import { PoliteClient } from "./http";
 import { ListingAdapter } from "./listing";
+import { PodcastAdapter } from "./podcast";
 import { RssAdapter } from "./rss";
 import { SitemapAdapter } from "./sitemap";
 import { defaultAdapters } from "./sources";
@@ -66,6 +67,15 @@ function youtubeClient(): PoliteClient {
 
 const CASES: Record<string, Case> = {
   youtube: { adapter: () => new YoutubeAdapter("k"), url: "https://www.youtube.com/@talks", client: youtubeClient, readable: false },
+  podcast: {
+    adapter: () => new PodcastAdapter(),
+    url: "https://podcasts.apple.com/us/podcast/the-daily/id1200361736",
+    client: () => new FakeWeb({
+      "https://itunes.apple.com/lookup?id=1200361736&entity=podcast": JSON.stringify({ results: [{ collectionName: "The Daily", feedUrl: "https://feeds.example.com/daily" }] }),
+      "https://feeds.example.com/daily": episodeFeed,
+    }).client(),
+    readable: false,
+  },
   rss: {
     adapter: () => new RssAdapter(),
     url: `${SITE}/feed.xml`,

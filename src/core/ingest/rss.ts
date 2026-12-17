@@ -11,7 +11,11 @@ const FEED_TYPES = ["application/rss+xml", "application/atom+xml"];
 // What a feed writes where it left out part of a post (Cloudflare's feed drops every image): the page has the whole post.
 export const DROPPED_BLOCK = /<!--\s*unsupported block/i;
 
-export type Entry = { id: string | null; title: string; link: string | null; author: string | null; date: Date | null; html: string };
+/** `audio` is a podcast episode's audio file; `image` is the episode's own picture (both as written). */
+export type Entry = {
+  id: string | null; title: string; link: string | null; author: string | null; date: Date | null; html: string;
+  audio: { url: string; seconds: number | null } | null; image: string | null;
+};
 /** `image` is the feed's own logo, as written (maybe relative). */
 export type Feed = { title: string | null; link: string | null; image: string | null; entries: Entry[] };
 
@@ -19,6 +23,10 @@ export type Feed = { title: string | null; link: string | null; image: string | 
 const MIN_LOGO = 64;
 // Logos a platform puts on every feed it hosts: they say nothing about the source.
 const PLATFORM_LOGO = /^https:\/\/cdn-images-1\.medium\.com\/proxy\/1\*TGH72Nnw24QL3iV9IOm4VA\./;
+
+// An enclosure with no type still counts as audio when its file name says so.
+const AUDIO_FILE = /\.(mp3|m4a|aac|ogg|oga|opus|wav)(\?|$)/i;
+const CLOCK = /^\d+(?::\d{1,2}){0,2}(?:\.\d+)?$/;
 
 const parser = new XMLParser({
   ignoreAttributes: false,
@@ -48,7 +56,6 @@ function atomLink(v: unknown): string | null {
   return (pick?.["@_href"] as string) ?? (text(pick) || null);
 }
 
-/** RSS 2.0, RSS 1.0 (RDF) or Atom. Null when the bytes are not a feed. */
 function rssLogo(channel: Record<string, unknown>): string | null {
   const img = (Array.isArray(channel.image) ? channel.image[0] : channel.image) as Record<string, unknown> | undefined;
   const width = Number(text(img?.width));
@@ -56,6 +63,25 @@ function rssLogo(channel: Record<string, unknown>): string | null {
   return text((channel["itunes:image"] as Record<string, unknown> | undefined)?.["@_href"]) || null;
 }
 
+/** `itunes:duration` as feeds write it (`1:02:03`, `62:03`, `3723`) → seconds. */
+export function parseClock(value: string): number | null {
+  const s = value.trim();
+  if (!CLOCK.test(s)) return null;
+  const seconds = Math.round(s.split(":").reduce((acc, part) => acc * 60 + Number(part), 0));
+  return seconds > 0 ? seconds : null;
+}
+
+function audio(e: Record<string, unknown>): Entry["audio"] {
+  const list = (Array.isArray(e.enclosure) ? e.enclosure : e.enclosure ? [e.enclosure] : []) as Record<string, unknown>[];
+  const enc = list.find((x) => {
+    const url = text(x?.["@_url"]);
+    const type = text(x?.["@_type"]).toLowerCase();
+    return url && (type.startsWith("audio/") || (!type && AUDIO_FILE.test(url)));
+  });
+  return enc ? { url: text(enc["@_url"]), seconds: parseClock(text(e["itunes:duration"])) } : null;
+}
+
+/** RSS 2.0, RSS 1.0 (RDF) or Atom. Null when the bytes are not a feed. */
 export function parseFeed(data: Uint8Array | string, contentType: string | null = null): Feed | null {
   let doc: Record<string, Record<string, unknown>>;
   try {
@@ -76,6 +102,8 @@ export function parseFeed(data: Uint8Array | string, contentType: string | null 
         author: text(e.author) || null,
         date: date(e.published) ?? date(e.updated),
         html: text(e.content) || text(e.summary),
+        audio: null,
+        image: null,
       })),
     };
   }
@@ -93,7 +121,9 @@ export function parseFeed(data: Uint8Array | string, contentType: string | null 
       link: atomLink(e.link),
       author: text(e["dc:creator"]) || text(e.author) || null,
       date: date(e.pubDate) ?? date(e["dc:date"]),
-      html: text(e["content:encoded"]) || text(e.description),
+      html: text(e["content:encoded"]) || text(e.description) || text(e["itunes:summary"]),
+      audio: audio(e),
+      image: text((e["itunes:image"] as Record<string, unknown> | undefined)?.["@_href"]) || null,
     })),
   };
 }
@@ -192,7 +222,10 @@ export class RssAdapter implements Adapter {
       picked = [...fresh].sort((a, b) => (b.date?.getTime() ?? -Infinity) - (a.date?.getTime() ?? -Infinity)).slice(0, FIRST_RUN_LIMIT);
     }
     const items: RawItem[] = [];
-    for (const e of picked) if (e.link) items.push(await this.rawItem(e, e.link, client));
+    for (const e of picked) {
+      const link = e.link ?? e.audio?.url; // some podcast feeds have no episode page
+      if (link) items.push(await this.rawItem(e, link, client));
+    }
     seen.push(...fresh.map((e) => (e.id ?? e.link)!));
     const logo = absoluteHttpUrl(feed.image, r.url);
     const icon = logo && !PLATFORM_LOGO.test(logo) ? logo : null;
@@ -205,6 +238,7 @@ export class RssAdapter implements Adapter {
 
   private async rawItem(e: Entry, link: string, client: PoliteClient): Promise<RawItem> {
     const text = htmlToText(e.html);
+    if (e.audio) return this.episode(e, link, text);
     const item: RawItem = {
       url: link,
       title: e.title.trim() || link,
@@ -236,6 +270,21 @@ export class RssAdapter implements Adapter {
       canonicalLink: ex.canonicalLink,
       isTeaser: item.isTeaser || ex.isTeaser,
       image: ex.image ?? item.image,
+    };
+  }
+
+  /** A podcast episode: the show notes are its text, and it opens on its own page, like a video. */
+  private episode(e: Entry, link: string, text: string): RawItem {
+    return {
+      url: link,
+      title: e.title.trim() || link,
+      author: e.author,
+      publishedAt: e.date,
+      text,
+      html: null,
+      kind: "podcast",
+      media: { audio_url: e.audio!.url, duration_seconds: e.audio!.seconds },
+      image: absoluteHttpUrl(e.image, link),
     };
   }
 

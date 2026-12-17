@@ -84,6 +84,14 @@ Add a channel by its URL (`https://www.youtube.com/@handle`, `/channel/UC…`, `
 
 Each channel costs 2 of the 10,000 free quota units a day per ingest. Videos of 3 min or less (Shorts) are skipped. Live and upcoming videos wait until they end. The page shows each video's thumbnail and running time.
 
+## Podcasts
+
+Add a show by its RSS feed, or by an Apple Podcasts (`podcasts.apple.com/…/id123`), Overcast (`overcast.fm/itunes123/…`) or Spotify (`open.spotify.com/show/…`) link. Budgie finds the show's RSS feed and stores it as an RSS source. Episodes open on their own page, with their running time.
+
+Spotify has no feeds, so budgie finds the show by name and author in Apple's podcast directory (the iTunes Search API; no key). Apple's robots.txt forbids `/search` for crawlers; budgie calls the API once per show you add, so it skips that rule for Apple's API only. Shows only on Spotify have no feed and cannot be added.
+
+To add another podcast app, add a finder to `FINDERS` in `src/core/ingest/podcast.ts`.
+
 ## When no feed is found
 
 1. Run `pnpm budgie ticket URL` on your laptop (it needs the `sparrow` CLI; set `SPARROW_BIN` if it is not on `PATH`). Use the URLs from the ingest log's `FAILED` lines or from a "no feed found" in the web UI.

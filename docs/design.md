@@ -26,7 +26,7 @@ One user (the owner). Success = the ideas on the page are interesting. Failure =
 - Email-only newsletters (IMAP inbox). Later.
 - RSSHub, paid page-to-feed services, per-site custom scrapers.
 - Source discovery / recommendations. See `TODO.md`.
-- Audio, video, podcasts. Text only.
+- Playing audio or video in budgie. Videos and podcast episodes open on their own page.
 - Multiple users.
 
 ## Anti-goals
