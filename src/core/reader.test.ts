@@ -97,7 +97,7 @@ test("migration 2 adds nullable content_html and html_checked_at; readableSql ma
   expect(rows.map((r) => r.r)).toEqual([true, false, false]);
 });
 
-test("readerItem: latest impression and thumb, none for an item never in an issue, null for unknown", async () => {
+test("readerItem: thumb, source from the latest impression, null for unknown", async () => {
   await t.db`INSERT INTO sources (id, adapter, input_url, config_key, title, site_domain, created_at) VALUES (1, 'rss', 'x', 'x', 'Blog', 'a.dev', now())`;
   await t.db`INSERT INTO items (id, canonical_url, url, title, author, site_domain, first_seen_at, published_at, word_count, content_html) VALUES
     (1, 'a', 'https://a.dev/1', 'One', 'Ada', 'a.dev', now(), '2026-12-01T00:00:00Z', 500, '<p>x</p>'),
@@ -109,9 +109,11 @@ test("readerItem: latest impression and thumb, none for an item never in an issu
 
   expect(await readerItem(t.db, 1)).toEqual({
     id: 1, url: "https://a.dev/1", title: "One", author: "Ada", source: "Blog", publishedAt: new Date("2026-12-01T00:00:00Z"),
-    readable: true, contentHtml: "<p>x</p>", hero: null, impressionId: latest, thumb: "up",
+    readable: true, contentHtml: "<p>x</p>", hero: null, thumb: "up",
   });
-  expect(await readerItem(t.db, 2)).toMatchObject({ readable: false, contentHtml: null, impressionId: null, thumb: null, source: "Blog" });
+  expect(await readerItem(t.db, 2)).toMatchObject({ readable: false, contentHtml: null, thumb: null, source: "Blog" });
+  await t.db`INSERT INTO events (type, item_id, created_at) VALUES ('thumb_down', 2, now())`;
+  expect((await readerItem(t.db, 2))?.thumb).toBe("down");
   expect(await readerItem(t.db, 99)).toBeNull();
 });
 
