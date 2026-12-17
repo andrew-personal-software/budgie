@@ -4,13 +4,20 @@ import type { Sql } from "../db";
 import { type Adapter, discoverSource, type Options, type SourceConfig } from "./base";
 import type { PoliteClient } from "./http";
 import { ListingAdapter } from "./listing";
+import { PodcastAdapter } from "./podcast";
 import { RssAdapter } from "./rss";
 import { SitemapAdapter } from "./sitemap";
 import { YoutubeAdapter } from "./youtube";
 
-// YouTube goes first: a channel page links a feed that robots.txt forbids.
+// YouTube goes first: a channel page links a feed that robots.txt forbids. Podcast apps come before RSS: their pages have no feed.
 export const defaultAdapters = (): Adapter[] =>
-  [new YoutubeAdapter(process.env.YOUTUBE_API_KEY ?? ""), new RssAdapter(), new SitemapAdapter(), new ListingAdapter()];
+  [
+    new YoutubeAdapter(process.env.YOUTUBE_API_KEY ?? ""),
+    new PodcastAdapter(),
+    new RssAdapter(),
+    new SitemapAdapter(),
+    new ListingAdapter(),
+  ];
 
 /** `adapter` pins discovery to one adapter. `options` (like a listing `include` rule) are for that adapter, so they need the pin. */
 export async function preview(url: string, client: PoliteClient, adapters: Adapter[], adapter?: string | null, options?: Options): Promise<SourceConfig | null> {

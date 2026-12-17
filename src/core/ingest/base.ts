@@ -15,7 +15,7 @@ export type RawItem = {
   htmlReason?: string | null;
   canonicalLink?: string | null;
   isTeaser?: boolean;
-  kind?: "article" | "video";
+  kind?: "article" | "video" | "podcast";
   media?: Media;
   /** A preview picture (absolute URL), saved as `media.image_url`. */
   image?: string | null;
@@ -43,6 +43,8 @@ export interface Adapter {
   name: string;
   discover(url: string, client: PoliteClient, options?: Options): Promise<SourceConfig | null>;
   fetch(config: Record<string, unknown>, state: Record<string, unknown>, client: PoliteClient): Promise<FetchResult>;
+  /** True when `url` is this adapter's alone: if it finds nothing, discovery stops there. */
+  owns?(url: string): boolean;
 }
 
 /** Keeps the last `cap` unique values, oldest dropped first. */
@@ -50,11 +52,11 @@ export function capSeen(seen: string[], cap: number): string[] {
   return [...new Set(seen)].slice(-cap);
 }
 
-/** Tries each adapter in order; the first one that can read `url` wins. */
+/** Tries each adapter in order; the first one that can read `url` wins, or the first that owns it ends the search. */
 export async function discoverSource(url: string, client: PoliteClient, adapters: Adapter[], options?: Options) {
   for (const a of adapters) {
     const found = await a.discover(url, client, options);
-    if (found) return found;
+    if (found || a.owns?.(url)) return found;
   }
   return null;
 }

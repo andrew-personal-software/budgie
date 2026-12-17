@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { FIRST_RUN_LIMIT } from "./base";
 import { wordCount } from "./extract";
 import { FakeWeb, fixture, redirect, rss } from "./fakeweb";
-import { RssAdapter } from "./rss";
+import { parseClock, RssAdapter } from "./rss";
 
 const entries = (n: number) =>
   Array.from({ length: n }, (_, k) => {
@@ -155,4 +155,42 @@ test("fetch: Medium's shared feed logo is not a source icon", async () => {
   const url = "https://gen.example.com/feed";
   const feed = rss(entries(1)).replace("<channel>", "<channel><image><url>https://cdn-images-1.medium.com/proxy/1*TGH72Nnw24QL3iV9IOm4VA.png</url></image>");
   expect((await new RssAdapter().fetch({ feed_url: url }, {}, new FakeWeb({ [url]: feed }).client())).icon).toBeUndefined();
+});
+
+test("parseClock", () => {
+  expect(parseClock("1:02:03")).toBe(3723);
+  expect(parseClock("62:03")).toBe(3723);
+  expect(parseClock("3723")).toBe(3723);
+  expect(parseClock(" 45:00.6 ")).toBe(2701);
+  expect(parseClock("")).toBeNull();
+  expect(parseClock("0")).toBeNull();
+  expect(parseClock("an hour")).toBeNull();
+});
+
+const podcastFeed = `<?xml version="1.0"?><rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd"><channel>
+<title>Gen Cast</title><link>https://cast.example.com/</link><itunes:image href="https://cast.example.com/show.jpg"/>
+<item><title>Episode 2</title><link>https://cast.example.com/2</link><guid>ep2</guid><pubDate>Thu, 02 Oct 2026 10:00:00 GMT</pubDate>
+  <description><![CDATA[<p>Show notes for two.</p>]]></description><itunes:duration>1:02:03</itunes:duration>
+  <itunes:image href="/art/2.jpg"/><enclosure url="https://cdn.example.com/2.mp3" length="1" type="audio/mpeg"/></item>
+<item><title>Episode 1</title><guid>ep1</guid><pubDate>Wed, 01 Oct 2026 10:00:00 GMT</pubDate>
+  <itunes:summary>Notes for one.</itunes:summary><enclosure url="https://cdn.example.com/1.m4a?x=1" length="1"/></item>
+<item><title>Video Episode</title><link>https://cast.example.com/v</link><guid>v</guid><pubDate>Wed, 01 Oct 2026 09:00:00 GMT</pubDate>
+  <description>short</description><enclosure url="https://cdn.example.com/v.mp4" type="video/mp4"/></item>
+</channel></rss>`;
+
+test("fetch: podcast episodes keep their audio and open on their own page", async () => {
+  const url = "https://cast.example.com/feed";
+  const web = new FakeWeb({ [url]: podcastFeed });
+  const { items, icon } = await new RssAdapter().fetch({ feed_url: url }, {}, web.client());
+  expect(icon).toBe("https://cast.example.com/show.jpg");
+  const [two, one, video] = items;
+  expect(two).toMatchObject({ url: "https://cast.example.com/2", kind: "podcast", html: null, text: "Show notes for two.",
+    media: { audio_url: "https://cdn.example.com/2.mp3", duration_seconds: 3723 }, image: "https://cast.example.com/art/2.jpg" });
+  // No episode page and no enclosure type: the audio file is the link.
+  expect(one).toMatchObject({ url: "https://cdn.example.com/1.m4a?x=1", kind: "podcast", text: "Notes for one.",
+    media: { audio_url: "https://cdn.example.com/1.m4a?x=1", duration_seconds: null }, image: null });
+  // A video enclosure is not a podcast episode: the entry stays a post.
+  expect(video.kind).toBeUndefined();
+  // Episodes never fetch their page.
+  expect(web.urls()).not.toContain("https://cast.example.com/2");
 });

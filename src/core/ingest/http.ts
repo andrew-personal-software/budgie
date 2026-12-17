@@ -113,9 +113,10 @@ export class PoliteClient {
     }
   }
 
-  async get(url: string, headers?: Record<string, string>): Promise<Resp> {
+  /** `skipRobots` is for a documented API called once for a user's request, not for crawling pages. */
+  async get(url: string, headers?: Record<string, string>, o: { skipRobots?: boolean } = {}): Promise<Resp> {
     const u = new URL(url);
-    const robots = await this.robotsFor(u.origin);
+    const robots = o.skipRobots ? null : await this.robotsFor(u.origin);
     if (robots && robots.isAllowed(url, "*") === false) throw new RobotsDisallowed(url);
     const host = u.hostname.toLowerCase();
     return this.inTurn(host, async () => {

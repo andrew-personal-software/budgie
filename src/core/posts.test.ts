@@ -9,6 +9,8 @@ test("lengthLabel", () => {
   expect(lengthLabel({ kind: "article", word_count: 0, media: null })).toBe("1 min");
   expect(lengthLabel({ kind: "video", word_count: 0, media: { duration_seconds: 900 } })).toBe("15 min video");
   expect(lengthLabel({ kind: "video", word_count: 0, media: null })).toBe("video");
+  expect(lengthLabel({ kind: "podcast", word_count: 80, media: { duration_seconds: 2700 } })).toBe("45 min listen");
+  expect(lengthLabel({ kind: "podcast", word_count: 80, media: null })).toBe("podcast");
 });
 
 test("issue dates are US Eastern", () => {
