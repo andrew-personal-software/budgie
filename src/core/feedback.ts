@@ -21,13 +21,16 @@ export async function latestThumbs(db: Db, itemIds?: number[]): Promise<Map<numb
 
 type Impression = { id: number; item_id: number; issue_id: number };
 
-/** Returns the item's thumb after this one, or undefined for an unknown impression. */
-export async function recordThumb(db: Db, impressionId: number, value: ThumbValue, ua: string | null, now: Date) {
-  const [imp] = await db<Impression[]>`SELECT id, item_id, issue_id FROM impressions WHERE id = ${impressionId}`;
-  if (!imp) return undefined;
+/** Returns the item's thumb after this one, or undefined for an unknown item. Ties it to the item's latest impression, if any. */
+export async function recordThumb(db: Db, itemId: number, value: ThumbValue, ua: string | null, now: Date) {
+  const [item] = await db<{ id: number; impression_id: number | null; issue_id: number | null }[]>`
+    SELECT i.id, m.id AS impression_id, m.issue_id FROM items i
+    LEFT JOIN LATERAL (SELECT id, issue_id FROM impressions WHERE item_id = i.id ORDER BY issue_id DESC, id DESC LIMIT 1) m ON true
+    WHERE i.id = ${itemId}`;
+  if (!item) return undefined;
   await db`INSERT INTO events (type, impression_id, item_id, issue_id, created_at, user_agent)
-    VALUES (${"thumb_" + value}, ${imp.id}, ${imp.item_id}, ${imp.issue_id}, ${now}, ${ua})`;
-  return (await latestThumbs(db, [imp.item_id])).get(imp.item_id) ?? null;
+    VALUES (${"thumb_" + value}, ${item.impression_id}, ${item.id}, ${item.issue_id}, ${now}, ${ua})`;
+  return (await latestThumbs(db, [item.id])).get(item.id) ?? null;
 }
 
 export function isScanner(ua: string | null | undefined): boolean {

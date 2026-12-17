@@ -4,7 +4,7 @@ import { useState } from "react";
 
 type Value = "up" | "down" | null;
 
-export function Thumbs({ impressionId, initial, disabled, className = "" }: { impressionId: number; initial: Value; disabled: boolean; className?: string }) {
+export function Thumbs({ itemId, initial, disabled, className = "" }: { itemId: number; initial: Value; disabled: boolean; className?: string }) {
   const [value, setValue] = useState<Value>(initial);
   const [busy, setBusy] = useState(false);
 
@@ -14,7 +14,7 @@ export function Thumbs({ impressionId, initial, disabled, className = "" }: { im
       const resp = await fetch("/api/feedback", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ impression_id: impressionId, value: value === v ? "clear" : v }),
+        body: JSON.stringify({ item_id: itemId, value: value === v ? "clear" : v }),
       });
       if (resp.ok) setValue((await resp.json()).value ?? null);
     } finally {

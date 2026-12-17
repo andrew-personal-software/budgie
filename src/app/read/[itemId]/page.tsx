@@ -45,12 +45,10 @@ export default async function Reader({ params }: Props) {
       {item.hero && <img src={item.hero} alt="" referrerPolicy="no-referrer" className="mb-8 w-full max-w-[68ch] rounded-lg" />}
       <article className="reader" dangerouslySetInnerHTML={{ __html: sanitizeArticle(item.contentHtml, item.url) }} />
       {viewer && <ReadingProgress itemId={item.id} initial={position} />}
-      {(item.impressionId !== null || lists) && (
-        <div className="mt-10 flex flex-wrap items-center gap-2 border-t border-rule pt-6">
-          {item.impressionId !== null && <Thumbs impressionId={item.impressionId} initial={item.thumb} disabled={!owner} />}
-          {lists && <SaveButton itemId={item.id} initial={lists} />}
-        </div>
-      )}
+      <div className="mt-10 flex flex-wrap items-center gap-2 border-t border-rule pt-6">
+        <Thumbs itemId={item.id} initial={item.thumb} disabled={!owner} />
+        {lists && <SaveButton itemId={item.id} initial={lists} />}
+      </div>
     </Page>
   );
 }

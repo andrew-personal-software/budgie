@@ -210,29 +210,28 @@ export type ReaderItem = {
   contentHtml: string | null;
   /** The share picture to show above the article: not one the article shows, and not one another post shares (a site logo). */
   hero: string | null;
-  impressionId: number | null;
   thumb: "up" | "down" | null;
 };
 
-/** An item as the reader shows it. Thumbs go on its latest impression; an item never in an issue has none. */
+/** An item as the reader shows it, with its current thumb. */
 export async function readerItem(db: Db, itemId: number): Promise<ReaderItem | null> {
   const [r] = await db`
     SELECT i.id, i.url, i.title, i.author, i.published_at, i.kind, i.word_count, i.media, i.content_html, ${readableSql(db)} AS readable,
       i.media->>'image_url' AS image_url,
       EXISTS (SELECT 1 FROM items j WHERE j.id <> i.id AND j.media->>'image_url' = i.media->>'image_url') AS image_shared,
-      m.id AS impression_id, coalesce(fs.title, s1.title, i.site_domain) AS source
+      coalesce(fs.title, s1.title, i.site_domain) AS source
     FROM items i
-    LEFT JOIN LATERAL (SELECT id, features FROM impressions WHERE item_id = i.id ORDER BY issue_id DESC, id DESC LIMIT 1) m ON true
+    LEFT JOIN LATERAL (SELECT features FROM impressions WHERE item_id = i.id ORDER BY issue_id DESC, id DESC LIMIT 1) m ON true
     LEFT JOIN sources fs ON fs.id = (m.features->>'source_id')::int
     LEFT JOIN LATERAL (SELECT s.title FROM item_sources x JOIN sources s ON s.id = x.source_id
       WHERE x.item_id = i.id ORDER BY x.seen_at LIMIT 1) s1 ON true
     WHERE i.id = ${itemId}`;
   if (!r) return null;
-  const thumb = r.impression_id ? ((await latestThumbs(db, [r.id])).get(r.id) ?? null) : null;
+  const thumb = (await latestThumbs(db, [r.id])).get(r.id) ?? null;
   return {
     id: r.id, url: r.url, title: r.title, author: r.author, source: r.source, publishedAt: r.published_at,
     readable: r.readable, contentHtml: r.content_html,
     hero: r.image_shared ? null : heroImage(r.image_url, r.content_html, r.url),
-    impressionId: r.impression_id, thumb,
+    thumb,
   };
 }

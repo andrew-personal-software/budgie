@@ -164,7 +164,7 @@ Append-only where possible. Tables:
 
 Auth: an Authentik user in group `budgie-admin`, from the browser session or an app password (the phone share shortcut). Before BUDGIE-21: a password-login cookie or a bearer `API_TOKEN`.
 
-- `POST /api/feedback` — `{impression_id, value: up|down|clear}`. Called by page JS; no reload.
+- `POST /api/feedback` — `{item_id, value: up|down|clear}`. Ties the thumb to the post's latest impression, if it has one. Called by page JS; no reload.
 - `POST /api/sources/preview` — `{url}` → runs adapters' `discover`, returns the found config + the last 3 post titles, or "no feed found".
 - `POST /api/sources` — `{url}` → discover and subscribe. The share shortcut calls this directly and shows the result text; no separate confirm step.
 - `DELETE /api/sources/{id}` — soft unsubscribe.

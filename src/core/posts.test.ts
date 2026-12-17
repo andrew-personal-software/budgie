@@ -37,13 +37,21 @@ beforeAll(async () => {
 });
 afterAll(() => t.drop());
 
-test("thumbs: the latest wins, clear is omitted", async () => {
+test("thumbs: the latest wins, clear is omitted, tied to the latest impression", async () => {
   const now = new Date("2026-12-01T13:00:00Z");
-  expect(await recordThumb(t.db, imp, "up", "ua", now)).toBe("up");
-  expect(await recordThumb(t.db, imp, "down", "ua", new Date(now.getTime() + 1000))).toBe("down");
+  expect(await recordThumb(t.db, 1, "up", "ua", now)).toBe("up");
+  expect(await recordThumb(t.db, 1, "down", "ua", new Date(now.getTime() + 1000))).toBe("down");
   expect(await latestThumbs(t.db, [1])).toEqual(new Map([[1, "down"]]));
-  expect(await recordThumb(t.db, imp, "clear", "ua", new Date(now.getTime() + 2000))).toBeNull();
+  expect(await recordThumb(t.db, 1, "clear", "ua", new Date(now.getTime() + 2000))).toBeNull();
   expect(await recordThumb(t.db, 999, "up", "ua", now)).toBeUndefined();
+  const rows = await t.db`SELECT DISTINCT impression_id, issue_id FROM events WHERE item_id = 1 AND type LIKE 'thumb_%'`;
+  expect(rows).toEqual([{ impression_id: imp, issue_id: 1 }]);
+});
+
+test("thumbs: a post never in an issue takes one too", async () => {
+  await t.db`INSERT INTO items (id, canonical_url, url, title, site_domain, first_seen_at) VALUES (900, 'never-shown', 'https://a.dev/never-shown', 'Never shown', 'a.dev', now())`;
+  expect(await recordThumb(t.db, 900, "up", "ua", new Date())).toBe("up");
+  expect(await t.db`SELECT impression_id, issue_id FROM events WHERE item_id = 900`).toEqual([{ impression_id: null, issue_id: null }]);
 });
 
 test("clicks: owner, real browser, after the grace only", async () => {

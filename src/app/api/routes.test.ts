@@ -47,13 +47,13 @@ beforeAll(async () => {
 });
 afterAll(() => t.drop());
 
-test("feedback: owner, JSON, known impression", async () => {
-  expect((await feedback.POST(req("/api/feedback", JSON_HEADERS, { impression_id: imp, value: "up" }))).status).toBe(401);
-  expect((await feedback.POST(req("/api/feedback", readerUser, { impression_id: imp, value: "up" }))).status).toBe(401);
-  expect((await feedback.POST(req("/api/feedback", SIGNED_IN, { impression_id: imp, value: "up" }))).status).toBe(415);
-  expect((await feedback.POST(req("/api/feedback", owner, { impression_id: imp, value: "sideways" }))).status).toBe(422);
-  expect((await feedback.POST(req("/api/feedback", owner, { impression_id: 999, value: "up" }))).status).toBe(404);
-  const ok = await feedback.POST(req("/api/feedback", owner, { impression_id: imp, value: "up" }));
+test("feedback: owner, JSON, known post", async () => {
+  expect((await feedback.POST(req("/api/feedback", JSON_HEADERS, { item_id: 1, value: "up" }))).status).toBe(401);
+  expect((await feedback.POST(req("/api/feedback", readerUser, { item_id: 1, value: "up" }))).status).toBe(401);
+  expect((await feedback.POST(req("/api/feedback", SIGNED_IN, { item_id: 1, value: "up" }))).status).toBe(415);
+  expect((await feedback.POST(req("/api/feedback", owner, { item_id: 1, value: "sideways" }))).status).toBe(422);
+  expect((await feedback.POST(req("/api/feedback", owner, { item_id: 999, value: "up" }))).status).toBe(404);
+  const ok = await feedback.POST(req("/api/feedback", owner, { item_id: 1, value: "up" }));
   expect(await ok.json()).toEqual({ value: "up" });
 });
 
@@ -139,7 +139,7 @@ test("email links made by Python still redirect and log a read", async () => {
 });
 
 test("ids beyond int32 are unknown, not errors", async () => {
-  expect((await feedback.POST(req("/api/feedback", owner, { impression_id: 99999999999, value: "up" }))).status).toBe(404);
+  expect((await feedback.POST(req("/api/feedback", owner, { item_id: 99999999999, value: "up" }))).status).toBe(404);
   const del = await import("./sources/[id]/route");
   const r = await del.DELETE(new Request("http://x", { method: "DELETE", headers: owner, body: "{}" }), { params: Promise.resolve({ id: "99999999999" }) });
   expect(r.status).toBe(404);
