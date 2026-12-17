@@ -61,6 +61,11 @@ export async function getCandidates(db: Db, now: Date): Promise<Candidate[]> {
       SELECT item_id, count(*)::int AS n FROM events WHERE type = 'click' AND item_id IS NOT NULL GROUP BY item_id`)
       .map((r) => [r.item_id, r.n]),
   );
+  const tags = new Map<number, string[]>(
+    (await db<{ item_id: number; tags: string[] }[]>`
+      SELECT item_id, array_agg(tag ORDER BY tag) AS tags FROM item_tags WHERE item_id = ANY(${items.map((i) => i.id)}::int[]) GROUP BY item_id`)
+      .map((r) => [r.item_id, r.tags]),
+  );
   return items.map((i) => ({
     item_id: i.id,
     source_id: i.source_id,
@@ -73,6 +78,7 @@ export async function getCandidates(db: Db, now: Date): Promise<Candidate[]> {
     clicks: clicks.get(i.id) ?? 0,
     kind: i.kind,
     duration_seconds: i.media?.duration_seconds ?? null,
+    tags: tags.get(i.id) ?? [],
   }));
 }
 

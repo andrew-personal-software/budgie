@@ -1,6 +1,6 @@
 # Newsletter
 
-A daily page of tech posts from sources you pick. The page is ready at 7:00 a.m. US Eastern. An email with links to it and to each post goes out at the same time. Thumbs up/down train the next ranker. No LLMs.
+A daily page of tech posts from sources you pick. The page is ready at 7:00 a.m. US Eastern. An email with links to it and to each post goes out at the same time. Thumbs up/down train the next ranker. An LLM tags each article with topics (features for that ranker); it does not rank, summarize or rewrite posts.
 
 Spec: `docs/design.md`. Migration to TypeScript: `docs/superpowers/specs/2026-12-10-ts-migration-design.md`. Deferred work: `TODO.md`.
 
@@ -11,10 +11,12 @@ A hawk podman app (like dodo) on the mini PC, served to the tailnet only at `htt
 - **Web:** Next.js (`src/app`), Tailwind, the `postgres` package. Rows are in budgie's schema in hawk's shared Postgres (with pgvector).
 - **Jobs:** hawk timers in `deploy/hawk.json`, all US Eastern:
   - `ingest` at 06:00 and 18:00: subscribes to new `sources.yaml` entries, then fetches every active source.
+  - `tag` at 06:15 and 18:15: LLM tags for new articles (see Tags). With nothing new it calls nothing.
   - `build` at 06:30: builds today's issue.
   - `email` at 07:00: builds the issue first if it is missing, then sends. It sends nothing outside 07:00–08:00 (for example after a late boot).
 - **Alerts:** a job that exits non-zero fails its unit, and hawk posts to Discord (`OnFailure=hawk-notify@`). That happens when:
   - `ingest` crashes (DB down, a bug) or **every** active source failed in the run. One or a few failing sources do not alert: they show red on `/sources` (`last_error`) and in the log as `FAILED <title>: <error>`. `sources.yaml` entries no adapter reads are logged as `FAILED <url>` and do not alert either.
+  - `tag`: the inference service is not ready 4 minutes after the wake call (bad deploy, Modal credits used up, wrong auth), it stops answering, or every call failed. The next run picks up the untagged posts.
   - `build` fails to build the issue.
   - `email` fails to send (Resend error, missing env). Outside 07:00–08:00 it exits 0 without sending.
 - **Jobs code:** `node dist/jobs.js <command>` (`src/cli/jobs.ts`), the same CLI you run by hand.
@@ -44,7 +46,7 @@ Moving from the old password login (BUDGIE-21), in this order, so nobody is lock
 
 ## Commands
 
-On the mini PC, run a job now: `sudo systemctl start budgie-ingest` (or `budgie-build`, `budgie-email`). Logs: `journalctl -u budgie-ingest`.
+On the mini PC, run a job now: `sudo systemctl start budgie-ingest` (or `budgie-tag`, `budgie-build`, `budgie-email`). Logs: `journalctl -u budgie-ingest`.
 
 On your laptop: `pnpm budgie <command>`. It uses the dev DB (schema `budgie`) unless `DATABASE_URL` is set.
 
@@ -55,7 +57,24 @@ On your laptop: `pnpm budgie <command>`. It uses the dev DB (schema `budgie`) un
 | `build [--date YYYY-MM-DD]` | Build an issue (safe to re-run; replaces a failed one) |
 | `email [--job]` | Send today's email now |
 | `preview URL` / `subscribe URL` | Find a source's feed, or subscribe to it (JSON out) |
+| `tag [--all]` | LLM tags for untagged articles of 150+ words (newest 100; `--all`: every one) |
+| `tags report` | Free tags the LLM mapped to none, by posts: candidates for new list tags |
+| `tags add TAG` | Add a list tag and rebuild `item_tags` (no stage 1 calls; the next `tag` run re-asks the none aliases) |
 | `ticket URL... [--parent BUDGIE-N]` | For each URL no adapter can read, file a Sparrow task with a probe report and add the URL to `pending:` in `sources.yaml` |
+
+## Tags
+
+Each article of 150+ words gets 1-5 tags from a fixed list (table `tags`, seeded with 72), as training data for the learned ranker. Every issue stores a post's tags in `impressions.features`. Nothing on the page uses them yet.
+
+1. **Stage 1:** one LLM call per post (title, site, first 6000 chars) writes 2-5 free tags in the model's own words (`item_tags_open`).
+2. **Stage 2:** each free tag goes through `tag_aliases`: a manual row (drop list -> none, synonym -> tag) wins, then an exact list match, then an `llm` row. A free tag with no row gets one LLM call ("which list tag, or none"), stored for good.
+3. `item_tags` is rebuilt from both, so a list change needs no new stage 1 calls.
+
+The model is Gemma 4 12B on the inference service (TASK-14, app `inference` on Modal, one L4, scales to zero). The `tag` job wakes it, polls `/health` every 5 s for up to 4 minutes, then sends at most 4 calls at a time. Settings: `INFERENCE_URL`, `INFERENCE_KEY`, `INFERENCE_SECRET` (Modal proxy auth token) in `/etc/budgie/budgie.env`.
+
+To grow the list: `pnpm budgie tags report`, then `pnpm budgie tags add <tag>`. To fix a loose alias, update its `tag_aliases` row and set `origin = 'manual'`.
+
+On the laptop, run `llama-server` with the same GGUF and `--jinja`, and set `INFERENCE_URL=http://127.0.0.1:8080` with no key. A 404 on `/wake` counts as awake.
 
 ## Develop
 

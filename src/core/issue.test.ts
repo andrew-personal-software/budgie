@@ -6,7 +6,7 @@ import { testDb } from "./testdb";
 const NOW = new Date("2026-10-27T10:30:00Z");
 const cand = (i: number, source_id = i, clicks = 0): Candidate => ({
   item_id: i, source_id, author: null, word_count: 500, is_teaser: false, age_hours: 1,
-  source_ups: 0, source_downs: 0, clicks, kind: "article", duration_seconds: null,
+  source_ups: 0, source_downs: 0, clicks, kind: "article", duration_seconds: null, tags: [],
 });
 
 test("a small pool takes all, no wildcards", () => {
@@ -57,7 +57,13 @@ test("candidates: fresh, active and not shown; counts thumbs and clicks", async 
   expect(cands.map((c) => c.item_id).sort()).toEqual([1, 2]);
   const byId = new Map(cands.map((c) => [c.item_id, c]));
   expect(byId.get(1)).toMatchObject({ source_ups: 1, source_downs: 0, clicks: 1, age_hours: 0 });
-  expect(byId.get(2)).toMatchObject({ kind: "video", duration_seconds: 300, age_hours: 24 });
+  expect(byId.get(2)).toMatchObject({ kind: "video", duration_seconds: 300, age_hours: 24, tags: [] });
+});
+
+test("candidates carry their LLM tags, sorted", async () => {
+  await t.db`INSERT INTO item_tags (item_id, tag) VALUES (1, 'rust'), (1, 'databases')`;
+  const byId = new Map((await getCandidates(t.db, NOW)).map((c) => [c.item_id, c]));
+  expect(byId.get(1)?.tags).toEqual(["databases", "rust"]);
 });
 
 test("build is idempotent, records a failure, and retries it", async () => {
@@ -71,7 +77,7 @@ test("build is idempotent, records a failure, and retries it", async () => {
   const imps = await t.db`SELECT item_id, slot, features FROM impressions WHERE issue_id = ${ok.id} ORDER BY slot`;
   expect(imps.length).toBe(2);
   expect(Object.keys(imps[0].features).sort()).toEqual(
-    ["age_hours", "author", "clicks", "duration_seconds", "is_teaser", "kind", "source_downs", "source_id", "source_ups", "word_count"]);
+    ["age_hours", "author", "clicks", "duration_seconds", "is_teaser", "kind", "source_downs", "source_id", "source_ups", "tags", "word_count"]);
   const [{ n }] = await t.db`SELECT count(*)::int AS n FROM issues`;
   expect(n).toBe(1);
 });

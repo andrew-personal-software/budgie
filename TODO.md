@@ -29,9 +29,16 @@
 
 - New items get no embedding since 2.0.0 (the Python embedder was removed). Old vectors are in `embeddings.vector` (pgvector). Add a TypeScript embedder (e.g. transformers.js with `intfloat/e5-base-v2`) before the learned ranker.
 
+## Tags (BUDGIE-22 follow-ups)
+
+- Grow the list from `pnpm budgie tags report` (from the test: advertising, transportation, search, product management, programming languages, finance).
+- Tag chips and tag filters in the UI; topic variety within an issue from tags.
+- Tag videos, podcasts and short posts (v1 tags articles of 150+ words only).
+- Known weak spots: a wrong free tag gives a wrong final tag; some LLM aliases are loose (fix with a manual `tag_aliases` row); one alias applies to every post.
+
 ## Ranker follow-ups (deferred from v1)
 
-- **Next phase: learned ranker.** Logistic regression on embedding + source + author + length + age, trained on thumbs. No minimum-thumbs gate; starts once v1 is built.
+- **Next phase: learned ranker.** Logistic regression on embedding + source + author + length + age + LLM tags, trained on thumbs. No minimum-thumbs gate; starts once v1 is built.
 - Stronger models trained on the logged dataset (e.g. LightGBM, learning-to-rank).
 - Position-bias correction using the logged impression slot.
 - Smarter exploration for wildcard slots (e.g. bandits) instead of random picks.

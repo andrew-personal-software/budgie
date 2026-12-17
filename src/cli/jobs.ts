@@ -7,6 +7,8 @@ import { ingestAll, ingestExitCode } from "../core/ingest/pipeline";
 import { defaultAdapters, preview, seedFromYaml, subscribe } from "../core/ingest/sources";
 import { createTicket, pendingTicket, probe, SPARROW_PROJECT, trackPending } from "../core/ingest/triage";
 import { buildIssue } from "../core/issue";
+import { Inference } from "../core/tags/client";
+import { addTag, tagJob, tagsReport } from "../core/tags/tags";
 
 // The hawk timers and hand runs: `node dist/jobs.js <command>` (on the laptop: `pnpm budgie <command>`).
 const USAGE = `usage: jobs.js <command>
@@ -17,7 +19,10 @@ const USAGE = `usage: jobs.js <command>
   preview URL | subscribe URL   find a source's feed, or subscribe to it (JSON out)
   ticket URL... [--sources sources.yaml] [--project BUDGIE] [--parent BUDGIE-N] [--sparrow sparrow]
                                 file a Sparrow task for each URL no adapter can read, and add it to pending:
-  backfill-html [--limit N]     fetch reader HTML for past issue posts that have none (safe to re-run)`;
+  backfill-html [--limit N]     fetch reader HTML for past issue posts that have none (safe to re-run)
+  tag [--all]                   LLM tags for untagged articles (newest 100; --all: every one). Needs INFERENCE_URL
+  tags report                   free tags the LLM mapped to none, by posts: candidates for new list tags
+  tags add TAG                  add a list tag; rebuilds item_tags, the next tag run re-asks the none aliases`;
 
 function env(name: string): string {
   const v = process.env[name];
@@ -90,6 +95,18 @@ async function withDb(cmd: string, rest: string[], sql: Sql): Promise<number> {
     if (limit !== undefined && !(Number.isInteger(limit) && limit > 0)) throw new Error(USAGE);
     const r = await backfillHtml(sql, new PoliteClient(), now, limit);
     console.log(`filled ${r.filled}, empty ${r.empty}, failed ${r.failed}`);
+    return 0;
+  }
+  if (cmd === "tag") {
+    return tagJob(sql, Inference.fromEnv(), { now, model: process.env.INFERENCE_MODEL ?? "gemma-4-12b-it-qat-q4_0", all: flag("--all") });
+  }
+  if (cmd === "tags" && rest[0] === "report") {
+    for (const r of await tagsReport(sql)) console.log(`${String(r.posts).padStart(4)}  ${r.free_tag}`);
+    return 0;
+  }
+  if (cmd === "tags" && rest[0] === "add" && rest[1]) {
+    const r = await addTag(sql, rest.slice(1).join(" "), now);
+    console.log(`added "${r.tag}"; ${r.reopened} none aliases will be asked again on the next tag run`);
     return 0;
   }
   if (cmd === "subscribe" && rest[0]) {
