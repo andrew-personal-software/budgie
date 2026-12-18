@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from "vitest";
 import { testDb } from "../testdb";
 import { FakeInference } from "./fakeinference";
 import { addTag, mapTags, tagJob, tagsReport } from "./tags";
+import { cardTags, showTags } from "./show";
 
 const NOW = new Date("2026-12-17T11:15:00Z");
 const MODEL = "test-model";
@@ -112,4 +113,11 @@ test("tags report and tags add: no stage 1 calls; none aliases are asked again",
   expect(fake.calls.filter((c) => c.path.includes("chat")).every((c) => JSON.stringify(c.body).includes("Tag: "))).toBe(true);
   const [{ tag }] = await t.db`SELECT tag FROM tag_aliases WHERE free_tag = 'search ads'`;
   expect(tag).toBe("search");
+});
+
+test("cardTags: sorted tags by item, only when BUDGIE_SHOW_TAGS=1", async () => {
+  await t.db`INSERT INTO item_tags (item_id, tag) VALUES (1, 'rust'), (1, 'databases'), (2, 'stream processing')`;
+  expect(await cardTags(t.db, [1, 2, 3], true)).toEqual(new Map([[1, ["databases", "rust"]], [2, ["stream processing"]]]));
+  expect(await cardTags(t.db, [1, 2, 3], false)).toEqual(new Map());
+  expect([showTags({ BUDGIE_SHOW_TAGS: "1" }), showTags({ BUDGIE_SHOW_TAGS: "0" }), showTags({})]).toEqual([true, false, false]);
 });

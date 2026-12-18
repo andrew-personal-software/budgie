@@ -3,6 +3,7 @@ import { ET, issueDateFor, lastIngestDue, lastLiveDate } from "./clock";
 import type { Db } from "./db";
 import { lengthLabel, type Media } from "./length";
 import { opensInReader, readerPath } from "./reader";
+import { cardTags } from "./tags/show";
 
 export { lengthLabel, type Media } from "./length";
 
@@ -23,6 +24,8 @@ export type Post = {
   /** "Read on budgie" (`/r/…`, `/re/…` in the email); null when budgie can't show the post. */
   readerHref: string | null;
   readerEmailHref: string | null;
+  /** As `cardTags`: empty unless BUDGIE_SHOW_TAGS=1. */
+  tags: string[];
 };
 
 /** The square preview: video thumbnail, the article's image, then the source icon; null for a letter tile. */
@@ -50,6 +53,7 @@ export async function issuePosts(db: Db, issueId: number, secret: string): Promi
     LEFT JOIN LATERAL (SELECT s.title, s.icon_url FROM item_sources x JOIN sources s ON s.id = x.source_id
       WHERE x.item_id = i.id ORDER BY x.seen_at LIMIT 1) s1 ON true
     WHERE m.issue_id = ${issueId} ORDER BY m.slot`;
+  const tags = await cardTags(db, rows.map((r) => r.item_id));
   return rows.map((r) => ({
     impressionId: r.impression_id,
     itemId: r.item_id,
@@ -64,6 +68,7 @@ export async function issuePosts(db: Db, issueId: number, secret: string): Promi
     isTeaser: r.is_teaser,
     readerHref: opensInReader(r.kind) ? `/r/${signReaderLink(r.impression_id, secret)}` : null,
     readerEmailHref: opensInReader(r.kind) ? `/re/${signReaderEmailLink(r.impression_id, secret)}` : null,
+    tags: tags.get(r.item_id) ?? [],
   }));
 }
 

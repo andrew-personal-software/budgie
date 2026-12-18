@@ -16,7 +16,7 @@ export function PostList({ posts, lists, done }: Props) {
     <ol className="m-0 list-none p-0">
       {posts.map((p) => (
         <ArticleRow key={p.impressionId} size="lg" done={done?.has(p.itemId)} href={p.href} title={p.title} imageUrl={p.imageUrl} label={p.source}
-          readerHref={p.readerHref} itemId={p.itemId} lists={lists && (lists.get(p.itemId) ?? [])}
+          readerHref={p.readerHref} itemId={p.itemId} tags={p.tags} lists={lists && (lists.get(p.itemId) ?? [])}
           meta={[p.source, p.author, p.isTeaser ? "subscribers only" : null].filter(Boolean).join(", ")} />
       ))}
     </ol>

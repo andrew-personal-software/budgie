@@ -56,7 +56,7 @@ export default async function Source({ params, searchParams }: Props) {
         <ul className="m-0 list-none p-0">
           {articles.rows.map((a) => (
             <ArticleRow key={a.id} href={originalPath(a.id)} done={done.has(a.id)} title={a.title} imageUrl={a.imageUrl} label={a.title} readerHref={a.readerHref}
-              itemId={a.id} lists={lists ? (lists.get(a.id) ?? []) : undefined}
+              itemId={a.id} tags={a.tags} lists={lists ? (lists.get(a.id) ?? []) : undefined}
               meta={<>
                 <time dateTime={a.date.toISOString()}>{date.format(a.date)}</time>
                 {", "}{[a.author, a.isTeaser ? "subscribers only" : null].filter(Boolean).join(", ")}

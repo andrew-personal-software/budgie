@@ -7,7 +7,7 @@ const BASE = "https://budgie.example.com";
 const issue: Issue = { id: 1, issue_date: "2026-10-27", status: "ok", error: null };
 const post = (i: number, o: Partial<Post> = {}): Post => ({
   impressionId: i, itemId: i, href: `/c/tok${i}`, emailHref: `/e/tok${i}`, title: `Post ${i}`, source: "Blog", author: null,
-  length: "3 min", thumbnailUrl: null, imageUrl: null, isTeaser: false, readerHref: null, readerEmailHref: null, ...o,
+  length: "3 min", thumbnailUrl: null, imageUrl: null, isTeaser: false, readerHref: null, readerEmailHref: null, tags: [], ...o,
 });
 
 test("subjects and the Read at line, like the Python email", () => {

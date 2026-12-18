@@ -9,7 +9,8 @@
     "start": "next start",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "budgie": "tsup --silent && node dist/jobs.js"
+    "budgie": "tsup --silent && node dist/jobs.js",
+    "db:pull": "scripts/db-pull.sh"
   },
   "dependencies": {
     "@mozilla/readability": "^0.6.0",
