@@ -33,7 +33,7 @@ function Card({ g }: { g: ActivityGroup }) {
   }
   const p = g.post;
   return <ArticleRow menu={false} href={p.originalHref} done={p.done} title={p.title} imageUrl={p.imageUrl} label={p.source} readerHref={p.readerHref}
-    itemId={p.itemId} lists={p.lists} meta={[p.source, p.author].filter(Boolean).join(", ")} footer={<Actions actions={g.actions} />} />;
+    itemId={p.itemId} lists={p.lists} tags={p.tags} meta={[p.source, p.author].filter(Boolean).join(", ")} footer={<Actions actions={g.actions} />} />;
 }
 
 /** One day's cards, last touched first. Past SHOWN, a toggle under the list shows the rest; "Show fewer" sits under them. */

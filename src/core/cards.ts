@@ -3,6 +3,7 @@ import type { Db } from "./db";
 import type { List } from "./lists";
 import { FINISHED } from "./progress";
 import { opensInReader, readerPath } from "./reader";
+import { cardTags } from "./tags/show";
 
 /** Opens the original post through budgie (`/o/<id>`), which logs the read and takes the post off the Queue. */
 export const originalPath = (itemId: number) => `/o/${itemId}`;
@@ -20,6 +21,8 @@ export type PostCard = {
   lists: List[];
   /** As `doneItems`: the card's title is greyed. */
   done: boolean;
+  /** As `cardTags`: empty unless BUDGIE_SHOW_TAGS=1. */
+  tags: string[];
 };
 
 /**
@@ -48,10 +51,12 @@ export async function postCards(db: Db, v: Viewer | null, itemIds: number[]): Pr
       WHERE y.item_id = i.id ORDER BY y.seen_at LIMIT 1) s1 ON true
     WHERE i.id = ANY(${itemIds}::int[])`;
   const done = v ? await doneItems(db, v, itemIds) : new Set<number>();
+  const tags = await cardTags(db, itemIds);
   return new Map(rows.map((r) => [r.id, {
     itemId: r.id, url: r.url, originalHref: originalPath(r.id), title: r.title, source: r.source, author: r.author, done: done.has(r.id),
     readerHref: opensInReader(r.kind) ? readerPath(r.id, r.source) : null,
     imageUrl: r.media?.thumbnail_url ?? r.media?.image_url ?? r.icon ?? null,
     lists: r.lists,
+    tags: tags.get(r.id) ?? [],
   }]));
 }

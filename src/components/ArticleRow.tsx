@@ -24,11 +24,13 @@ type Props = {
   footer?: ReactNode;
   /** The ⋯ menu, top right; on unless false. */
   menu?: boolean;
+  /** The post's tags, under the footer; empty unless BUDGIE_SHOW_TAGS=1 (`cardTags`). */
+  tags?: string[];
 };
 
 /** The one article list row: preview, title with the ⋯ menu top right, meta with the status line bottom right. */
 export function ArticleRow(props: Props) {
-  const { href, title, imageUrl, label, readerHref = null, meta, size = "md", done = false, itemId, lists, footer, menu = true } = props;
+  const { href, title, imageUrl, label, readerHref = null, meta, size = "md", done = false, itemId, lists, footer, menu = true, tags = [] } = props;
   const open = readerHref ?? href;
   const link = (
     <a href={open} className={`no-underline underline-offset-[3px] hover:underline ${done ? "text-faint" : ""}`}>{title}</a>
@@ -52,7 +54,12 @@ export function ArticleRow(props: Props) {
         <p className="m-0 min-w-0 text-[.88rem] text-muted">{meta}</p>
         <CardStatus itemId={itemId} initial={lists} />
       </div>
-      {footer && <div className="col-span-2 col-start-2 row-start-3">{footer}</div>}
+      {(footer || tags.length > 0) && (
+        <div className="col-span-2 col-start-2 row-start-3">
+          {footer}
+          {tags.length > 0 && <p aria-label="Tags" className="m-0 mt-[.2rem] text-[.78rem] text-faint">{tags.join(" · ")}</p>}
+        </div>
+      )}
     </li>
   );
 }
