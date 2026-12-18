@@ -37,7 +37,6 @@ export function SourceItem({ id, title, url, icon, meta, errors, owner, flagColu
   const pic = flagColumn ? "col-start-1 sm:col-start-2" : "col-start-1";
   const main = flagColumn ? "col-start-2 sm:col-start-3" : "col-start-2";
   const fetchError = errors.some((e) => e.type === "ingest");
-  const parseError = errors.some((e) => e.type === "reader");
   return (
     <li className={`grid grid-cols-[3rem_minmax(0,1fr)_auto] ${flagColumn ? "sm:grid-cols-[4.2rem_4rem_minmax(0,1fr)_auto]" : "sm:grid-cols-[4rem_minmax(0,1fr)_auto]"} items-center gap-x-3 sm:gap-x-4 gap-y-[.2rem] py-[.8rem] ${listItem}`}>
       {(errors.length > 0 || refetching) && (
@@ -45,7 +44,6 @@ export function SourceItem({ id, title, url, icon, meta, errors, owner, flagColu
           className="col-start-2 row-start-3 flex cursor-pointer items-start gap-1 border-0 bg-transparent p-0 sm:col-start-1 sm:row-span-2 sm:row-start-1 sm:flex-col">
           {refetching && <span className={busyFlag}>fetching…</span>}
           {fetchError && <span className={flag}>fetch {open ? "▴" : "▾"}</span>}
-          {parseError && <span className={flag}>parse {open ? "▴" : "▾"}</span>}
         </button>
       )}
       <Preview src={icon} label={title} className={`${pic} row-span-2 row-start-1`} />
