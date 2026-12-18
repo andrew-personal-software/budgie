@@ -33,7 +33,7 @@ Authentik signs you in, like sparrow and crow. Caddy (hawk `AUTH=authentik`) che
 - Group `budgie-user` can read the pages, and keep their own Saved posts and Queue. Other users get 403.
 - No sign-in: `/api/version`, `/healthz`, and the email's `/e` and `/re` links (hawk `AUTH_OPEN`). Those links count as the owner's reads. `/re` then opens `/read`, which needs sign-in.
 - The phone share sheet sends an Authentik app password (`docs/share-shortcut.md`).
-- `/api` writes need the owner (any signed-in user for `/api/progress` and `/api/lists`) and `Content-Type: application/json` (the CSRF guard).
+- `/api` writes need the owner (any signed-in user for `/api/lists`) and `Content-Type: application/json` (the CSRF guard).
 
 Moving from the old password login (BUDGIE-21), in this order, so nobody is locked out:
 

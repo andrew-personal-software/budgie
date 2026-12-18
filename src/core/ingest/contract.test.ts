@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { isReadable, READER_MIN_WORDS } from "../reader";
+import { opensInReader } from "../reader";
 import { testDb } from "../testdb";
 import type { Adapter } from "./base";
 import { episodeFeed, FakeWeb, rss } from "./fakeweb";
@@ -14,7 +14,7 @@ import { YoutubeAdapter } from "./youtube";
 import type { Sql } from "../db";
 import type { RawItem } from "./base";
 
-type Stored = { kind: string; is_teaser: boolean; content_html: string | null; raw: RawItem };
+type Stored = { kind: string; is_teaser: boolean; word_count: number; text: string | null; raw: RawItem };
 
 /** discover → fetch (first run) → store, the way a real subscribe + ingest does. */
 async function pipeline(db: Sql, adapter: Adapter, url: string, client: PoliteClient): Promise<Stored[]> {
@@ -26,19 +26,20 @@ async function pipeline(db: Sql, adapter: Adapter, url: string, client: PoliteCl
   const out: Stored[] = [];
   for (const raw of items) {
     const { id: itemId } = await storeRawItem(db, id, raw, new Date());
-    const [row] = await db<Omit<Stored, "raw">[]>`SELECT kind, is_teaser, content_html FROM items WHERE id = ${itemId}`;
+    const [row] = await db<Omit<Stored, "raw">[]>`SELECT kind, is_teaser, word_count, text FROM items WHERE id = ${itemId}`;
     out.push({ ...row, raw });
   }
   return out;
 }
 
-// The reader guarantee: every adapter budgie runs either delivers readable HTML for its articles, or says plainly (html: null,
-// kind not "article") that its items can't be read in budgie. A new adapter fails the first test until it has a case here.
+// The reader guarantee: every adapter budgie runs either delivers articles (which open in budgie's reader) with their full
+// text, or says plainly (kind not "article") that its items open their own players. A new adapter fails the first test until
+// it has a case here.
 
-type Case = { adapter: () => Adapter; url: string; client: () => PoliteClient; readable: boolean };
+type Case = { adapter: () => Adapter; url: string; client: () => PoliteClient; reader: boolean };
 
 const SITE = "https://blog.example.com";
-const prose = `<p>${"Engineers build reliable systems with care and patience over many years. ".repeat(Math.ceil(READER_MIN_WORDS / 5))}</p>`;
+const prose = `<p>${"Engineers build reliable systems with care and patience over many years. ".repeat(30)}</p>`;
 const page = (t: string) => `<html><head><title>${t}</title></head><body><nav><a href="/">Home</a></nav><article><h1>${t}</h1>${prose}${prose}</article></body></html>`;
 const posts = [1, 2, 3].map((i) => `${SITE}/blog/post-${i}`);
 const card = (href: string, i: number) => `<article><time>Oct ${10 + i}, 2026</time><h3><a href="${href}">Post ${i}</a></h3></article>`;
@@ -66,7 +67,7 @@ function youtubeClient(): PoliteClient {
 }
 
 const CASES: Record<string, Case> = {
-  youtube: { adapter: () => new YoutubeAdapter("k"), url: "https://www.youtube.com/@talks", client: youtubeClient, readable: false },
+  youtube: { adapter: () => new YoutubeAdapter("k"), url: "https://www.youtube.com/@talks", client: youtubeClient, reader: false },
   podcast: {
     adapter: () => new PodcastAdapter(),
     url: "https://podcasts.apple.com/us/podcast/the-daily/id1200361736",
@@ -74,7 +75,7 @@ const CASES: Record<string, Case> = {
       "https://itunes.apple.com/lookup?id=1200361736&entity=podcast": JSON.stringify({ results: [{ collectionName: "The Daily", feedUrl: "https://feeds.example.com/daily" }] }),
       "https://feeds.example.com/daily": episodeFeed,
     }).client(),
-    readable: false,
+    reader: false,
   },
   rss: {
     adapter: () => new RssAdapter(),
@@ -82,19 +83,19 @@ const CASES: Record<string, Case> = {
     client: () => new FakeWeb({
       [`${SITE}/feed.xml`]: rss(posts.map((link, i) => ({ id: link, title: `Post ${i + 1}`, link, date: "Thu, 01 Oct 2026 10:00:00 GMT", body: `<![CDATA[${prose}]]>` }))),
     }).client(),
-    readable: true,
+    reader: true,
   },
   sitemap: {
     adapter: () => new SitemapAdapter(),
     url: `${SITE}/blog`,
     client: () => new FakeWeb({ [`${SITE}/robots.txt`]: `Sitemap: ${SITE}/sitemap.xml\n`, [`${SITE}/sitemap.xml`]: urlset(posts), ...pages }).client(),
-    readable: true,
+    reader: true,
   },
   listing: {
     adapter: () => new ListingAdapter(),
     url: `${SITE}/blog`,
     client: () => new FakeWeb({ [`${SITE}/blog`]: `<html><body><main>${posts.map((u, i) => card(u, i + 1)).join("")}</main></body></html>`, ...pages }).client(),
-    readable: true,
+    reader: true,
   },
 };
 
@@ -113,9 +114,10 @@ test.each(Object.entries(CASES))("%s: discover, fetch and store meet the reader 
   expect(adapter.name).toBe(name);
   const rows = await pipeline(t.db, adapter, c.url, c.client());
   expect(rows.length).toBeGreaterThan(0);
-  if (c.readable) {
-    expect(rows.some((r) => isReadable(r))).toBe(true);
+  if (c.reader) {
+    expect(rows.every((r) => opensInReader(r.kind))).toBe(true);
+    expect(rows.some((r) => !r.is_teaser && r.word_count >= 300 && r.text?.includes("Engineers build"))).toBe(true);
   } else {
-    expect(rows.every((r) => r.raw.html === null && r.kind !== "article" && !isReadable(r))).toBe(true);
+    expect(rows.every((r) => r.kind !== "article" && !opensInReader(r.kind))).toBe(true);
   }
 });

@@ -7,7 +7,7 @@ import type { Post } from "@/core/posts";
 import { PostList } from "./PostList";
 import { heading, monthDay, postsFrom } from "./ui";
 
-type Day = { issue: PastIssue; posts: Post[]; positions: Map<number, number>; lists: Map<number, List[]>; done: Set<number> };
+type Day = { issue: PastIssue; posts: Post[]; lists: Map<number, List[]>; done: Set<number> };
 
 /** Past days under the landing page. A button opens the next one, one day at a time. */
 export function PastDays({ first, signedIn }: { first: PastIssue | null; signedIn: boolean }) {
@@ -22,9 +22,9 @@ export function PastDays({ first, signedIn }: { first: PastIssue | null; signedI
     try {
       const resp = await fetch(`/api/days/${issue.issue_date}`);
       if (!resp.ok) throw new Error(`${resp.status}`);
-      const data: { posts: Post[]; positions: Record<string, number>; lists: Record<string, List[]>; done: number[]; next: PastIssue | null } = await resp.json();
+      const data: { posts: Post[]; lists: Record<string, List[]>; done: number[]; next: PastIssue | null } = await resp.json();
       const byId = <T,>(o: Record<string, T>) => new Map(Object.entries(o).map(([id, v]) => [Number(id), v]));
-      setDays((d) => [...d, { issue, posts: data.posts, positions: byId(data.positions), lists: byId(data.lists), done: new Set(data.done) }]);
+      setDays((d) => [...d, { issue, posts: data.posts, lists: byId(data.lists), done: new Set(data.done) }]);
       setNext(data.next);
     } catch {
       setFailed(true);
@@ -38,7 +38,7 @@ export function PastDays({ first, signedIn }: { first: PastIssue | null; signedI
       {days.map((d) => (
         <section key={d.issue.id} aria-labelledby={`day-${d.issue.issue_date}`} className="mb-10">
           <h2 id={`day-${d.issue.issue_date}`} className={heading}>{postsFrom(d.issue.postCount, monthDay(d.issue.issue_date))}</h2>
-          <PostList posts={d.posts} positions={d.positions} lists={signedIn ? d.lists : undefined} done={d.done} />
+          <PostList posts={d.posts} lists={signedIn ? d.lists : undefined} done={d.done} />
         </section>
       ))}
       {next && (

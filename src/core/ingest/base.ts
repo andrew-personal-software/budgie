@@ -9,10 +9,6 @@ export type RawItem = {
   author: string | null;
   publishedAt: Date | null;
   text: string;
-  /** Article HTML for the reader. `null` = not readable in budgie. A new adapter also needs a case in `contract.test.ts`. */
-  html: string | null;
-  /** Why `html` is null when the adapter knows ("HTTP 404"); storage defaults to "no article found". */
-  htmlReason?: string | null;
   canonicalLink?: string | null;
   isTeaser?: boolean;
   kind?: "article" | "video" | "podcast";

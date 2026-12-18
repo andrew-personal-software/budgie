@@ -1,15 +1,13 @@
 import { XMLParser } from "fast-xml-parser";
 import { type Adapter, capSeen, FIRST_RUN_LIMIT, type FetchResult, type RawItem, type SourceConfig } from "./base";
 import { absoluteHttpUrl, fetchAndExtract, firstImage, htmlToText, looksLikeTeaser, parseDocument, wordCount } from "./extract";
-import { decode, FetchError, fetchReason, type PoliteClient, raiseForStatus, type Resp } from "./http";
+import { decode, FetchError, type PoliteClient, raiseForStatus, type Resp } from "./http";
 import { domainOf } from "./urls";
 
 const FULL_TEXT_MIN_WORDS = 200;
 const SEEN_CAP = 1000;
 const COMMON_PATHS = ["/feed", "/feed/", "/rss", "/rss.xml", "/feed.xml", "/atom.xml", "/index.xml"];
 const FEED_TYPES = ["application/rss+xml", "application/atom+xml"];
-// What a feed writes where it left out part of a post (Cloudflare's feed drops every image): the page has the whole post.
-export const DROPPED_BLOCK = /<!--\s*unsupported block/i;
 
 /** `audio` is a podcast episode's audio file; `image` is the episode's own picture (both as written). */
 export type Entry = {
@@ -245,26 +243,23 @@ export class RssAdapter implements Adapter {
       author: e.author,
       publishedAt: e.date,
       text,
-      html: e.html || null,
       isTeaser: isPaidPreview(e.html, link) || looksLikeTeaser(e.html, text),
       image: firstImage(e.html, link),
     };
-    if (wordCount(text) >= FULL_TEXT_MIN_WORDS) return DROPPED_BLOCK.test(e.html) ? this.withPageHtml(item, link, client) : item;
-    // A summary is never the reader copy: it would read as the whole post. Only the page's article can be.
+    if (wordCount(text) >= FULL_TEXT_MIN_WORDS) return item;
+    // A summary is too short to rank or tag well: the page's article text replaces it.
     let finalUrl: string;
     let ex;
     try {
       [finalUrl, ex] = await fetchAndExtract(link, client);
     } catch (err) {
-      if (err instanceof FetchError) return { ...item, html: null, htmlReason: fetchReason(err) };
+      if (err instanceof FetchError) return item;
       throw err;
     }
     return {
       ...item,
       url: finalUrl,
       text: ex.text || text,
-      html: ex.html,
-      htmlReason: ex.htmlReason,
       author: item.author || ex.author,
       publishedAt: item.publishedAt ?? ex.publishedAt,
       canonicalLink: ex.canonicalLink,
@@ -281,21 +276,9 @@ export class RssAdapter implements Adapter {
       author: e.author,
       publishedAt: e.date,
       text,
-      html: null,
       kind: "podcast",
       media: { audio_url: e.audio!.url, duration_seconds: e.audio!.seconds },
       image: absoluteHttpUrl(e.image, link),
     };
-  }
-
-  /** A full-text entry the feed left holes in: the page's article is the reader copy when there is one, else the feed's stays. */
-  private async withPageHtml(item: RawItem, link: string, client: PoliteClient): Promise<RawItem> {
-    try {
-      const [finalUrl, ex] = await fetchAndExtract(link, client);
-      return ex.html ? { ...item, url: finalUrl, html: ex.html, canonicalLink: ex.canonicalLink, image: ex.image ?? item.image } : item;
-    } catch (err) {
-      if (err instanceof FetchError) return item;
-      throw err;
-    }
   }
 }

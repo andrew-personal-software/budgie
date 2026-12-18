@@ -56,13 +56,13 @@ export async function listEvents(db: Db, username: string, now: Date): Promise<M
 }
 
 /**
- * The user opened the post in the reader: it leaves their Queue and joins Continue reading, keeping its place (0 when new).
- * The queue removal is not logged; the read is the activity.
+ * The user opened the post in the reader: it leaves their Queue and counts as read (`doneItems`). A `reading_progress` row at
+ * 1 is the record; the table is from when the reader saved how far down the page they got. The queue removal is not logged.
  */
-export async function openInReader(db: Db, username: string, itemId: number, now: Date): Promise<void> {
+export async function markRead(db: Db, username: string, itemId: number, now: Date): Promise<void> {
   await leaveQueue(db, username, itemId);
-  await db`INSERT INTO reading_progress (username, item_id, position, updated_at) VALUES (${username}, ${itemId}, 0, ${now})
-    ON CONFLICT (username, item_id) DO UPDATE SET updated_at = EXCLUDED.updated_at`;
+  await db`INSERT INTO reading_progress (username, item_id, position, updated_at) VALUES (${username}, ${itemId}, 1, ${now})
+    ON CONFLICT (username, item_id) DO UPDATE SET position = 1, updated_at = EXCLUDED.updated_at`;
 }
 
 /** The user opened the post: it leaves their Queue. Not logged; the read is the activity. */

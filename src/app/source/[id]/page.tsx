@@ -9,7 +9,6 @@ import { pageParam, sourceArticles } from "@/core/newsletter";
 import { etFormat } from "@/core/posts";
 import { doneItems, originalPath } from "@/core/cards";
 import { listsOf } from "@/core/lists";
-import { readingPositions } from "@/core/progress";
 import { db } from "@/server/db";
 import { currentViewer } from "@/server/owner";
 
@@ -34,7 +33,6 @@ export default async function Source({ params, searchParams }: Props) {
   const { source: s, articles } = found;
   const viewer = await currentViewer();
   const ids = articles.rows.map((a) => a.id);
-  const positions = viewer ? await readingPositions(db(), viewer.username, ids) : new Map<number, number>();
   const lists = viewer ? await listsOf(db(), viewer.username, ids) : null;
   const done = viewer ? await doneItems(db(), viewer, ids) : new Set<number>();
   const kind = s.adapter === "rss" ? "feed" : s.adapter;
@@ -57,7 +55,7 @@ export default async function Source({ params, searchParams }: Props) {
       {articles.rows.length ? (
         <ul className="m-0 list-none p-0">
           {articles.rows.map((a) => (
-            <ArticleRow key={a.id} href={originalPath(a.id)} done={done.has(a.id)} title={a.title} imageUrl={a.imageUrl} label={a.title} position={positions.get(a.id)} readerHref={a.readerHref}
+            <ArticleRow key={a.id} href={originalPath(a.id)} done={done.has(a.id)} title={a.title} imageUrl={a.imageUrl} label={a.title} readerHref={a.readerHref}
               itemId={a.id} lists={lists ? (lists.get(a.id) ?? []) : undefined}
               meta={<>
                 <time dateTime={a.date.toISOString()}>{date.format(a.date)}</time>

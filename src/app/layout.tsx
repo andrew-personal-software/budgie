@@ -12,10 +12,8 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   return (
     <html lang="en" className={plexMono.variable}>
       <body>
-        <main className="mx-auto max-w-[38rem] px-[1.1rem] pt-5 pb-16 lg:pt-12">
-          <Nav />
-          {children}
-        </main>
+        <Nav />
+        <main className="mx-auto max-w-[38rem] px-[1.1rem] pt-8 pb-16 lg:pt-12">{children}</main>
       </body>
     </html>
   );

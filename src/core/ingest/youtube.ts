@@ -128,7 +128,6 @@ export class YoutubeAdapter implements Adapter {
       author: null, // the channel is the source; repeating it reads "Fireship, Fireship"
       publishedAt: parseDatetime(s.publishedAt),
       text: (s.description ?? "").trim(),
-      html: null,
       kind: "video",
       media: { video_id: video.id, duration_seconds: seconds, thumbnail_url: thumbnail(s) },
     };
