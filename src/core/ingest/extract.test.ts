@@ -71,28 +71,12 @@ test("an organization in JSON-LD is not an author", () => {
   expect(extractPage(ld([{ "@type": "Person", name: "Ada" }, { "@type": "Organization", name: "Acme" }]), "https://a.dev/p").author).toBe("Ada");
 });
 
-test("html: Readability's article, or null when it finds none", () => {
+test("text: Readability's article, else the whole body", () => {
   const ex = extractPage(html("article.html"), "https://summary.example.com/posts/article");
-  expect(ex.html).toContain("<p>");
-  expect(ex.html).toContain("Distributed systems fail");
-  expect(ex.html).not.toContain("Home | About");
-  const nav = "<html><body><nav>Home</nav></body></html>";
-  expect(extractPage(nav, "https://a.dev/p").html).toBeNull();
-  expect(extractPage(nav, "https://a.dev/p").text).toBe("Home");
-  expect(extractPage(nav, "https://a.dev/p").htmlReason).toBe("no article found");
-  expect(extractPage(html("article.html"), "https://summary.example.com/posts/article").htmlReason).toBeNull();
-});
-
-test("html: the page's description goes first when the page shows it outside the article", () => {
-  const body = `<p>${"Article words that make Readability pick this block. ".repeat(40)}</p>`;
-  const note = "This post is part of a pair about after-hours projects. See also: the other one.";
-  const page = (head: string, outside: string) =>
-    extractPage(`<html><head>${head}</head><body><main><div class="note"><div><p>${outside}</p></div></div><div><article>${body}${body}</article></div></main></body></html>`, "https://a.dev/p").html!;
-  const ld = `<script type="application/ld+json">${JSON.stringify({ "@type": "BlogPosting", description: note })}</script>`;
-  expect(page(ld, note.replace("the other one", '<a href="/q">the other one</a>'))).toMatch(/^<p>This post is part of a pair.*<a href="\/q">the other one<\/a>/);
-  expect(page(`<meta name="description" content="${note}">`, note)).toMatch(/^<p>This post/);
-  expect(page(ld, "Something else entirely, shown above the article here.")).not.toContain("part of a pair");
-  expect(page(`<meta name="description" content="Too short to trust">`, "Too short to trust")).not.toContain("Too short");
+  expect(ex.text).toContain("Distributed systems fail");
+  expect(ex.text).not.toContain("Home | About");
+  expect(ex).not.toHaveProperty("html");
+  expect(extractPage("<html><body><nav>Home</nav></body></html>", "https://a.dev/p").text).toBe("Home");
 });
 
 test("page image: og:image, then twitter:image, resolved; non-http is null", () => {

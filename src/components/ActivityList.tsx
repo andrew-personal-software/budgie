@@ -32,7 +32,7 @@ function Card({ g }: { g: ActivityGroup }) {
       footer={<Actions actions={g.actions} />} />;
   }
   const p = g.post;
-  return <ArticleRow menu={false} href={p.originalHref} done={p.done} title={p.title} imageUrl={p.imageUrl} label={p.source} position={p.position} readerHref={p.readerHref}
+  return <ArticleRow menu={false} href={p.originalHref} done={p.done} title={p.title} imageUrl={p.imageUrl} label={p.source} readerHref={p.readerHref}
     itemId={p.itemId} lists={p.lists} meta={[p.source, p.author].filter(Boolean).join(", ")} footer={<Actions actions={g.actions} />} />;
 }
 

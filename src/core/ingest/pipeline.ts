@@ -1,7 +1,6 @@
 import { decodeHTML } from "entities";
 import type { Db, Sql } from "../db";
 import type { Adapter, RawItem } from "./base";
-import { readerResult } from "../reader";
 import { wordCount } from "./extract";
 import type { PoliteClient } from "./http";
 import { findIcon } from "./icon";
@@ -46,7 +45,7 @@ export async function decodeStoredTitles(db: Db): Promise<number> {
 export async function storeRawItem(db: Db, sourceId: number, rawIn: RawItem, now: Date): Promise<{ id: number; created: boolean }> {
   // Postgres text rejects NUL, which scraped pages sometimes carry.
   const clean = (s: string) => s.replace(/\0/g, "");
-  const raw = { ...rawIn, url: clean(rawIn.url), title: plain(clean(rawIn.title)), text: clean(rawIn.text), html: rawIn.html && clean(rawIn.html),
+  const raw = { ...rawIn, url: clean(rawIn.url), title: plain(clean(rawIn.title)), text: clean(rawIn.text),
     author: rawIn.author && plain(clean(rawIn.author)) };
   const url = canonical(raw);
   const media = raw.image ? { ...(raw.media ?? {}), image_url: raw.image } : (raw.media ?? null);
@@ -54,19 +53,13 @@ export async function storeRawItem(db: Db, sourceId: number, rawIn: RawItem, now
   let [item] = await db<{ id: number }[]>`SELECT id FROM items WHERE canonical_url = ${url}`;
   if (!item && key) [item] = await db<{ id: number }[]>`SELECT id FROM items WHERE dedup_key = ${key} ORDER BY id LIMIT 1`;
   const created = !item;
-  // Relative links resolve against the page they came from, not the canonical URL.
-  const { html, reason } = (raw.kind ?? "article") === "article" ? readerResult(raw.html, raw.url, raw.htmlReason) : { html: null, reason: null };
   if (!item) {
     const published = raw.publishedAt && raw.publishedAt > now ? now : raw.publishedAt;
     [item] = await db<{ id: number }[]>`INSERT INTO items
-      (canonical_url, url, title, author, site_domain, published_at, first_seen_at, text, word_count, dedup_key, is_teaser, kind, media,
-        content_html, html_checked_at, html_reason)
+      (canonical_url, url, title, author, site_domain, published_at, first_seen_at, text, word_count, dedup_key, is_teaser, kind, media)
       VALUES (${url}, ${raw.url}, ${raw.title}, ${raw.author}, ${domainOf(url)}, ${published}, ${now}, ${raw.text}, ${wordCount(raw.text)},
-        ${key}, ${raw.isTeaser ?? false}, ${raw.kind ?? "article"}, ${media ? db.json(media as never) : null}, ${html}, ${now}, ${reason})
+        ${key}, ${raw.isTeaser ?? false}, ${raw.kind ?? "article"}, ${media ? db.json(media as never) : null})
       RETURNING id`;
-  } else if (html) {
-    // content_html is write-once: a later sighting only fills a NULL.
-    await db`UPDATE items SET content_html = ${html}, html_checked_at = ${now}, html_reason = NULL WHERE id = ${item.id} AND content_html IS NULL`;
   }
   await db`INSERT INTO item_sources (item_id, source_id, seen_at, raw_url) VALUES (${item.id}, ${sourceId}, ${now}, ${raw.url})
     ON CONFLICT DO NOTHING`;

@@ -1,6 +1,6 @@
 import { recordClick } from "@/core/feedback";
 import { leaveQueue } from "@/core/lists";
-import { readerPath } from "@/core/reader";
+import { legacyReaderPath } from "@/core/reader";
 import { db } from "./db";
 import { viewerOf } from "./owner";
 
@@ -11,5 +11,5 @@ export async function redirectClick(req: Request, impressionId: number | null, o
   if (!item) return new Response("Not Found", { status: 404 });
   const viewer = viewerOf(req.headers);
   if (viewer) await leaveQueue(db(), viewer.username, item.itemId);
-  return new Response(null, { status: 302, headers: { location: to === "reader" ? readerPath(item.itemId) : item.url } });
+  return new Response(null, { status: 302, headers: { location: to === "reader" ? legacyReaderPath(item.itemId) : item.url } });
 }

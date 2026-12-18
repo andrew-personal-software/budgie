@@ -12,10 +12,9 @@ beforeAll(async () => {
     (2, 'rss', 'https://b.dev/feed', 'b', 'B', 'b.dev', 'active', '2026-12-16T15:00:00Z', NULL)`;
   await t.db.unsafe(BACKFILL_SOURCE_EVENTS);
   await t.db`INSERT INTO items (id, canonical_url, url, title, site_domain, first_seen_at) VALUES
-    (1, 'p1', 'https://a.dev/1', 'Started', 'a.dev', now()), (2, 'p2', 'https://a.dev/2', 'Clicked', 'a.dev', now())`;
+    (1, 'p1', 'https://a.dev/1', 'Read', 'a.dev', now()), (2, 'p2', 'https://a.dev/2', 'Clicked', 'a.dev', now())`;
   await t.db`INSERT INTO events (type, item_id, created_at) VALUES
     ('click', 1, '2026-12-12T16:00:00Z'), ('click', 2, '2026-12-14T16:00:00Z')`;
-  await t.db`INSERT INTO reading_progress (username, item_id, position, updated_at) VALUES ('u', 1, 0.4, now()), ('other', 2, 0.9, now())`;
   await t.db`INSERT INTO list_events (username, list, item_id, type, at) VALUES
     ('u', 'saved', 2, 'added', '2026-12-13T16:00:00Z'), ('other', 'queue', 2, 'added', '2026-12-11T16:00:00Z')`;
 });
@@ -30,8 +29,8 @@ test("activity: by ET day, newest first; each day's actions grouped by post and 
   // Queued at 15:00, then read at 16:00: one card for the post, oldest action first.
   expect(clicked.groups).toMatchObject([{ type: "post", post: { itemId: 2, title: "Clicked" }, actions: ["queued", "read"] }]);
   expect(saved.groups).toMatchObject([{ type: "post", post: { itemId: 2, lists: [] }, actions: ["saved"] }]);
-  // Read at 16:00 after the 15:00 removal, so the post comes first; the user's progress rides on its card.
+  // Read at 16:00 after the 15:00 removal, so the post comes first, greyed as done.
   expect(both.groups.map((g) => [g.type, g.actions])).toEqual([["post", ["read"]], ["source", ["removed"]]]);
-  expect(both.groups[0]).toMatchObject({ post: { title: "Started", position: 0.4 } });
+  expect(both.groups[0]).toMatchObject({ post: { title: "Read", done: true } });
   expect(added.groups).toMatchObject([{ type: "source", source: { id: 1, title: "A", domain: "a.dev" }, actions: ["added"] }]);
 });

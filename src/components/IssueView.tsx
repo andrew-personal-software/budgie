@@ -1,16 +1,13 @@
 import type { List, Listed } from "@/core/lists";
 import type { PastIssue } from "@/core/newsletter";
-import type { Issue, Post, Unfinished } from "@/core/posts";
-import { ContinueReading } from "./ContinueReading";
+import type { Issue, Post } from "@/core/posts";
 import { PastDays } from "./PastDays";
 import { PostList } from "./PostList";
 import { Queue } from "./Queue";
 import { Empty, heading, monthDay, Page, postsFrom } from "./ui";
 
 type Props = {
-  issue: Issue | null; posts: Post[]; unfinished?: Unfinished[];
-  /** The viewer's reader position per item id, for posts they started. */
-  positions?: Map<number, number>;
+  issue: Issue | null; posts: Post[];
   /** The viewer's lists per item id; null when nobody is signed in (no Save or Queue). */
   lists?: Map<number, List[]> | null;
   /** The viewer's Queue, shown above the posts on the landing page. */
@@ -23,7 +20,7 @@ type Props = {
   firstPast?: PastIssue | null;
 };
 
-export function IssueView({ issue, posts, unfinished = [], positions = new Map(), lists = null, queue = [], done, landing = false, firstPast = null }: Props) {
+export function IssueView({ issue, posts, lists = null, queue = [], done, landing = false, firstPast = null }: Props) {
   if (!issue) {
     return (
       <Page title="No issue yet">
@@ -33,11 +30,10 @@ export function IssueView({ issue, posts, unfinished = [], positions = new Map()
   }
   return (
     <>
-      <ContinueReading reads={unfinished.map((r) => ({ ...r, lists: lists?.get(r.itemId) ?? (lists ? [] : undefined) }))} />
       {landing && lists && <Queue initial={queue} />}
       <section aria-labelledby="posts" className="mb-10">
         <h2 id="posts" className={heading}>{postsFrom(posts.length, landing ? "today" : monthDay(issue.issue_date))}</h2>
-        <PostList posts={posts} positions={positions} lists={lists ?? undefined} done={done} />
+        <PostList posts={posts} lists={lists ?? undefined} done={done} />
       </section>
       {landing && <PastDays first={firstPast} signedIn={lists !== null} />}
     </>

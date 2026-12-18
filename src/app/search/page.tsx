@@ -38,7 +38,7 @@ export default async function Search({ searchParams }: Props) {
                 const c = cards.get(hit.itemId);
                 return c ? [
                   <ArticleRow key={c.itemId} href={c.originalHref} done={c.done} title={c.title} imageUrl={c.imageUrl} label={c.source}
-                    position={c.position} readerHref={c.readerHref} itemId={c.itemId} lists={viewer ? c.lists : undefined} menu={viewer !== null}
+                    readerHref={c.readerHref} itemId={c.itemId} lists={viewer ? c.lists : undefined} menu={viewer !== null}
                     meta={[c.source, c.author].filter(Boolean).join(", ")} footer={hit.snippet ? <Snippet text={hit.snippet} /> : undefined} />,
                 ] : [];
               })}

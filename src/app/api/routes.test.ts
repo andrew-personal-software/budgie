@@ -14,7 +14,6 @@ setAdapters([{
 }]);
 
 const feedback = await import("./feedback/route");
-const progress = await import("./progress/route");
 const lists = await import("./lists/route");
 const list = await import("./lists/[list]/route");
 const open = await import("../o/[itemId]/route");
@@ -73,17 +72,6 @@ test("share sheet: an Authentik app password signs in like the browser; 201 or 4
 test("days: a bad or unknown day is 404", async () => {
   const get = (day: string) => days.GET(new Request("http://x"), { params: Promise.resolve({ day }) });
   for (const d of ["2026-02-30", "nope", "2026-01-01"]) expect((await get(d)).status).toBe(404);
-});
-
-test("progress: any signed-in user, JSON, known item; saved under their name", async () => {
-  expect((await progress.POST(req("/api/progress", JSON_HEADERS, { item_id: 1, position: 0.4 }))).status).toBe(401);
-  expect((await progress.POST(req("/api/progress", SIGNED_IN, { item_id: 1, position: 0.4 }))).status).toBe(415);
-  expect((await progress.POST(req("/api/progress", readerUser, { item_id: 1, position: "far" }))).status).toBe(422);
-  expect((await progress.POST(req("/api/progress", readerUser, { item_id: 999, position: 0.4 }))).status).toBe(404);
-  expect((await progress.POST(req("/api/progress", readerUser, { item_id: 3_000_000_000, position: 0.4 }))).status).toBe(404);
-  expect((await progress.POST(req("/api/progress", readerUser, { item_id: 1, position: 0.4 }))).status).toBe(204);
-  const rows = await t.db`SELECT username, position FROM reading_progress`;
-  expect(rows.map((r) => ({ ...r }))).toEqual([{ username: "andrew", position: 0.4 }]);
 });
 
 test("lists: any signed-in user, JSON, known item and list; read back under their name", async () => {

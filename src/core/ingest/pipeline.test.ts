@@ -15,7 +15,7 @@ const client = new PoliteClient({ fetch: (async () => new Response("", { status:
 // A 64px PNG header: enough for the icon lookup to measure it.
 const iconPng = () => new Response(new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 64, 0, 0, 0, 64]),
   { headers: { "content-type": "image/png" } });
-const raw = (url: string, o: Partial<RawItem> = {}): RawItem => ({ url, title: "A Post", author: null, publishedAt: null, text: "word ".repeat(300), html: null, ...o });
+const raw = (url: string, o: Partial<RawItem> = {}): RawItem => ({ url, title: "A Post", author: null, publishedAt: null, text: "word ".repeat(300), ...o });
 
 /** discover() knows the URLs in `known`; fetch() returns items[config.url], or throws the error stored there. */
 class FakeAdapter implements Adapter {
@@ -136,30 +136,6 @@ test("decodeStoredTitles fixes rows saved before decoding, and leaves the rest",
   expect(await decodeStoredTitles(t.db)).toBe(0);
 });
 
-test("store: content_html is sanitized, write-once, fills NULLs", async () => {
-  const long = (w: string) => `<p onclick="x()">${`${w} `.repeat(150)}</p><img src="/a.png">`;
-  const row = async (id: number) => (await t.db`SELECT content_html, html_checked_at FROM items WHERE id = ${id}`)[0];
-
-  const a = await storeRawItem(t.db, 1, raw("https://a.dev/html", { title: "H", html: long("alpha") }), NOW);
-  const first = await row(a.id);
-  expect(first.content_html).toContain("alpha");
-  expect(first.content_html).not.toContain("onclick");
-  expect(first.content_html).toContain('src="https://a.dev/a.png"');
-  expect(first.html_checked_at).toEqual(NOW);
-  await storeRawItem(t.db, 2, raw("https://a.dev/html", { title: "H", html: long("beta") }), new Date(NOW.getTime() + 1000));
-  expect(await row(a.id)).toEqual(first);
-
-  const b = await storeRawItem(t.db, 1, raw("https://a.dev/short", { title: "S", html: "<p>short</p>" }), NOW);
-  expect(await row(b.id)).toEqual({ content_html: null, html_checked_at: NOW });
-  const later = new Date(NOW.getTime() + 5000);
-  await storeRawItem(t.db, 2, raw("https://a.dev/short", { title: "S", html: long("gamma") }), later);
-  expect(await row(b.id)).toMatchObject({ html_checked_at: later });
-  expect((await row(b.id)).content_html).toContain("gamma");
-
-  const v = await storeRawItem(t.db, 1, raw("https://youtube.com/watch?v=y", { title: "V", kind: "video", html: long("delta") }), NOW);
-  expect((await row(v.id)).content_html).toBeNull();
-});
-
 test("ingest sources: only the given active sources, failures recorded and returned", async () => {
   const fake = new FakeAdapter([], { "https://a.dev": [raw("https://a.dev/1")], "https://b.dev": new Error("boom"), "https://c.dev": [raw("https://c.dev/1")] });
   await t.db`UPDATE sources SET last_error = 'old failure' WHERE id = 1`;
@@ -196,20 +172,6 @@ test("ingest sources: several at once, at most REINGEST_CONCURRENCY, results in 
   expect(results.map((r) => r.id)).toEqual([10, 11, 12, 13, 14, 15, 16, 17]);
   expect(peak).toBeGreaterThan(1);
   expect(peak).toBeLessThanOrEqual(REINGEST_CONCURRENCY);
-});
-
-test("store: html_reason says why there is no reader HTML, and clears when it is filled", async () => {
-  const reason = async (id: number) => (await t.db`SELECT html_reason FROM items WHERE id = ${id}`)[0].html_reason;
-  const a = await storeRawItem(t.db, 1, raw("https://a.dev/r1", { title: "R1", html: "<p>three words here</p>" }), NOW);
-  expect(await reason(a.id)).toBe("too short: 3 words");
-  const b = await storeRawItem(t.db, 1, raw("https://a.dev/r2", { title: "R2", html: null, htmlReason: "HTTP 404" }), NOW);
-  expect(await reason(b.id)).toBe("HTTP 404");
-  const c = await storeRawItem(t.db, 1, raw("https://a.dev/r3", { title: "R3", html: null }), NOW);
-  expect(await reason(c.id)).toBe("no article found");
-  await storeRawItem(t.db, 2, raw("https://a.dev/r2", { title: "R2", html: `<p>${"word ".repeat(150)}</p>` }), NOW);
-  expect(await reason(b.id)).toBeNull();
-  const v = await storeRawItem(t.db, 1, raw("https://youtube.com/watch?v=z", { title: "V", kind: "video", html: null }), NOW);
-  expect(await reason(v.id)).toBeNull();
 });
 
 test("last_success_at moves only when a fetch works", async () => {

@@ -1,7 +1,7 @@
 import { ET, lastLiveDate } from "./clock";
 import type { Db } from "./db";
 import { type Issue, issueOn, issuePosts, type Post } from "./posts";
-import { readableSql, readerPath } from "./reader";
+import { opensInReader, readerPath } from "./reader";
 
 export type SourceEvent = { type: "added" | "removed"; at: Date; sourceId: number; title: string; domain: string; icon: string | null };
 export type Paged<T> = { rows: T[]; page: number; pages: number; total: number };
@@ -64,8 +64,7 @@ export async function sourceArticles(db: Db, id: number, page: number, perPage =
   if (!s) return null;
   const [{ n }] = await db`SELECT count(*)::int AS n FROM item_sources WHERE source_id = ${id}`;
   const rows = await db`
-    SELECT i.id, i.url, i.title, i.author, i.kind, i.word_count, i.media, i.is_teaser, coalesce(i.published_at, i.first_seen_at) AS date,
-      ${readableSql(db)} AS readable
+    SELECT i.id, i.url, i.title, i.author, i.kind, i.word_count, i.media, i.is_teaser, coalesce(i.published_at, i.first_seen_at) AS date
     FROM item_sources x JOIN items i ON i.id = x.item_id WHERE x.source_id = ${id}
     ORDER BY date DESC, i.id DESC LIMIT ${perPage} OFFSET ${(page - 1) * perPage}`;
   return {
@@ -77,7 +76,7 @@ export async function sourceArticles(db: Db, id: number, page: number, perPage =
       page, pages: Math.max(1, Math.ceil(n / perPage)), total: n,
       rows: rows.map((r) => ({
         id: r.id, url: r.url, title: r.title, author: r.author, date: r.date, isTeaser: r.is_teaser,
-        readerHref: r.readable ? readerPath(r.id) : null,
+        readerHref: opensInReader(r.kind) ? readerPath(r.id, s.title) : null,
         imageUrl: r.media?.thumbnail_url ?? r.media?.image_url ?? s.icon_url ?? null,
       })),
     },

@@ -12,9 +12,9 @@ beforeAll(async () => {
     (2, 'rss', 'https://b.dev/feed', 'b', 'B', 'b.dev', 'unsubscribed', '2026-12-10T16:00:00Z', '2026-12-14T03:00:00Z'),
     (3, 'rss', 'https://c.dev/feed', 'c', 'C', 'c.dev', 'active', '2026-12-16T15:00:00Z', NULL)`;
   await t.db.unsafe(BACKFILL_SOURCE_EVENTS);
-  await t.db`INSERT INTO items (id, canonical_url, url, title, site_domain, first_seen_at, published_at, kind, content_html) VALUES
-    (1, 'p1', 'https://a.dev/1', 'Old', 'a.dev', '2026-12-11T00:00:00Z', '2026-12-01T00:00:00Z', 'article', NULL),
-    (2, 'p2', 'https://a.dev/2', 'New', 'a.dev', '2026-12-11T00:00:00Z', NULL, 'article', '<p>x</p>')`;
+  await t.db`INSERT INTO items (id, canonical_url, url, title, site_domain, first_seen_at, published_at, kind) VALUES
+    (1, 'p1', 'https://a.dev/1', 'Old', 'a.dev', '2026-12-11T00:00:00Z', '2026-12-01T00:00:00Z', 'video'),
+    (2, 'p2', 'https://a.dev/2', 'New', 'a.dev', '2026-12-11T00:00:00Z', NULL, 'article')`;
   await t.db`INSERT INTO item_sources (item_id, source_id, seen_at, raw_url) VALUES (1, 1, now(), 'r1'), (2, 1, now(), 'r2')`;
   await t.db`INSERT INTO issues (id, issue_date, built_at, status) VALUES
     (1, '2026-12-11', now(), 'ok'), (2, '2026-12-12', now(), 'failed'), (3, '2026-12-16', now(), 'ok'), (4, '2026-12-14', now(), 'ok')`;
@@ -39,10 +39,10 @@ test("past day: a live ok issue's posts and the past day before it", async () =>
   for (const d of ["2026-12-12", "2026-12-16", "2026-12-13"]) expect(await pastDay(t.db, now, d, "secret")).toBeNull();
 });
 
-test("source page: any source, its articles newest first, with reader links", async () => {
+test("source page: any source, its posts newest first, with reader links for articles", async () => {
   const found = await sourceArticles(t.db, 1, 1);
   expect(found?.source).toMatchObject({ title: "A", url: "https://a.dev/feed", status: "active", removedAt: null });
-  expect(found?.articles.rows.map((a) => [a.title, a.readerHref])).toEqual([["New", "/read/2"], ["Old", null]]);
+  expect(found?.articles.rows.map((a) => [a.title, a.readerHref])).toEqual([["New", "/read/a/2"], ["Old", null]]);
   expect((await sourceArticles(t.db, 2, 1))?.source.status).toBe("unsubscribed");
   expect(await sourceArticles(t.db, 99, 1)).toBeNull();
   expect((await sourceArticles(t.db, 1, 2, 1))?.articles).toMatchObject({ page: 2, pages: 2, total: 2 });

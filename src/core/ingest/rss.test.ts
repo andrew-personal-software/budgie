@@ -85,46 +85,27 @@ test("fetch: Substack paid previews are teasers", async () => {
   expect(Object.fromEntries(result.items.map((i) => [i.title, i.isTeaser]))).toEqual({ "Entry 1": true, "Entry 2": false });
 });
 
-test("fetch: html from a full-text feed or the extracted page; a summary is never the reader copy", async () => {
+test("fetch: a full-text entry never fetches its page, even where the feed dropped blocks", async () => {
   const url = "https://gen.example.com/feed";
-  const [long, short] = entries(2);
-  long.body = `<![CDATA[<p>${"word ".repeat(250)}</p>]]>`;
-  short.body = `<![CDATA[<p>${"summary ".repeat(150)}</p>]]>`; // past the reader minimum, under the full-text one
-  const [, , junk] = entries(3);
-  junk.body = short.body;
-  const web = new FakeWeb({ [url]: rss([long, short, junk]), [junk.link]: "<html><body><nav>Home</nav></body></html>" });
-  const got = Object.fromEntries((await new RssAdapter().fetch({ feed_url: url }, {}, web.client())).items.map((i) => [i.title, i.html]));
-  expect(got["Entry 1"]).toBe(`<p>${"word ".repeat(250)}</p>`);
-  expect(got["Entry 2"]).toBeNull(); // the page 404s
-  expect(got["Entry 3"]).toBeNull(); // the page has no article
-
-  const feed = "https://summary.example.com/feed";
-  const web2 = new FakeWeb({ [feed]: fixture("rss_summary.xml"), "https://summary.example.com/posts/article": fixture("article.html") });
-  const [item] = (await new RssAdapter().fetch({ feed_url: feed }, {}, web2.client())).items;
-  expect(item.html).toContain("Distributed systems fail");
-  expect(item.html).toContain("<p>");
+  const [holed] = entries(1);
+  holed.body = `<![CDATA[<p>${"word ".repeat(250)}</p><!-- unsupported block: image --><p>after</p>]]>`;
+  const web = new FakeWeb({ [url]: rss([holed]) });
+  const [item] = (await new RssAdapter().fetch({ feed_url: url }, {}, web.client())).items;
+  expect(web.urls()).toEqual([url]);
+  expect(item).toMatchObject({ url: holed.link, isTeaser: false });
+  expect(item.text).toContain("word word");
+  expect(item).not.toHaveProperty("html");
 });
 
-test("fetch: a full-text entry with dropped blocks takes the page's article, else keeps the feed's", async () => {
+test("fetch: a summary entry whose page fails is kept as the feed has it", async () => {
   const url = "https://gen.example.com/feed";
-  const [holed, holedGone] = entries(2);
-  holed.body = holedGone.body = `<![CDATA[<p>${"word ".repeat(250)}</p><!-- unsupported block: image --><p>after</p>]]>`;
-  const page = `<html><body><article><h1>Entry 1</h1>${`<p>${"page words here ".repeat(40)}</p>`.repeat(4)}<figure><img src="/diagram.png"></figure></article></body></html>`;
-  const web = new FakeWeb({ [url]: rss([holed, holedGone]), [holed.link]: page, [holedGone.link]: { status: 404 } });
-  const got = Object.fromEntries((await new RssAdapter().fetch({ feed_url: url }, {}, web.client())).items.map((i) => [i.title, i]));
-  expect(got["Entry 1"].html).toContain('src="/diagram.png"');
-  expect(got["Entry 1"].text).toContain("word word"); // the feed's text still counts
-  expect(got["Entry 2"].html).toContain("unsupported block");
-  expect(got["Entry 2"].htmlReason).toBeUndefined();
-});
-
-test("fetch: why a summary entry has no reader HTML", async () => {
-  const url = "https://gen.example.com/feed";
-  const [gone, junk] = entries(2);
-  gone.body = junk.body = "<![CDATA[<p>a short summary</p>]]>";
-  const web = new FakeWeb({ [url]: rss([gone, junk]), [gone.link]: { status: 404 }, [junk.link]: "<html><body><nav>Home</nav></body></html>" });
-  const got = Object.fromEntries((await new RssAdapter().fetch({ feed_url: url }, {}, web.client())).items.map((i) => [i.title, i.htmlReason]));
-  expect(got).toEqual({ "Entry 1": "HTTP 404", "Entry 2": "no article found" });
+  const [gone] = entries(1);
+  gone.body = "<![CDATA[<p>a short summary</p>]]>";
+  const web = new FakeWeb({ [url]: rss([gone]), [gone.link]: { status: 404 } });
+  const [item] = (await new RssAdapter().fetch({ feed_url: url }, {}, web.client())).items;
+  expect(web.urls()).toEqual([url, gone.link]);
+  expect(item).toMatchObject({ url: gone.link, title: "Entry 1", text: "a short summary" });
+  expect(Object.keys(item)).not.toContain("htmlReason");
 });
 
 test("fetch: the feed's own logo is the source icon, kept across a 304", async () => {
@@ -184,7 +165,7 @@ test("fetch: podcast episodes keep their audio and open on their own page", asyn
   const { items, icon } = await new RssAdapter().fetch({ feed_url: url }, {}, web.client());
   expect(icon).toBe("https://cast.example.com/show.jpg");
   const [two, one, video] = items;
-  expect(two).toMatchObject({ url: "https://cast.example.com/2", kind: "podcast", html: null, text: "Show notes for two.",
+  expect(two).toMatchObject({ url: "https://cast.example.com/2", kind: "podcast", text: "Show notes for two.",
     media: { audio_url: "https://cdn.example.com/2.mp3", duration_seconds: 3723 }, image: "https://cast.example.com/art/2.jpg" });
   // No episode page and no enclosure type: the audio file is the link.
   expect(one).toMatchObject({ url: "https://cdn.example.com/1.m4a?x=1", kind: "podcast", text: "Notes for one.",

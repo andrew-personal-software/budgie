@@ -217,6 +217,11 @@ export const MIGRATIONS: string[] = [
   CREATE INDEX item_tags_tag ON item_tags (tag);
   ${TAG_SEED}
   `,
+  // 12: the reader view is gone (posts open in an iframe), so its copies of the articles go too. reading_progress stays: a
+  // row at 1 now records that the user opened the post.
+  `
+  ALTER TABLE items DROP COLUMN content_html, DROP COLUMN html_checked_at, DROP COLUMN html_reason;
+  `,
 ];
 
 // Local dev and tests use the container from scripts/dev.sh. Deploys set DATABASE_URL.
