@@ -70,7 +70,7 @@ Each article of 150+ words gets 1-5 tags from a fixed list (table `tags`, seeded
 2. **Stage 2:** each free tag goes through `tag_aliases`: a manual row (drop list -> none, synonym -> tag) wins, then an exact list match, then an `llm` row. A free tag with no row gets one LLM call ("which list tag, or none"), stored for good.
 3. `item_tags` is rebuilt from both, so a list change needs no new stage 1 calls.
 
-The model is Gemma 4 12B on the inference service (TASK-14, app `inference` on Modal, one L4, scales to zero). The `tag` job wakes it, polls `/health` every 5 s for up to 4 minutes, then sends at most 4 calls at a time. Settings: `INFERENCE_URL`, `INFERENCE_KEY`, `INFERENCE_SECRET` (Modal proxy auth token) in `/etc/budgie/budgie.env`.
+The model is Gemma 4 12B on the inference service (TASK-14, app `inference` on Modal, one L4, scales to zero). Its code is in `deploy/modal/`; deploy it by hand (see its README). The `tag` job wakes it, polls `/health` every 5 s for up to 4 minutes, then sends at most 4 calls at a time. Settings: `INFERENCE_URL`, `INFERENCE_KEY`, `INFERENCE_SECRET` (Modal proxy auth token) in `/etc/budgie/budgie.env`.
 
 To grow the list: `pnpm budgie tags report`, then `pnpm budgie tags add <tag>`. To fix a loose alias, update its `tag_aliases` row and set `origin = 'manual'`.
 
