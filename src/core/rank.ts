@@ -11,6 +11,7 @@ export type Candidate = {
   clicks: number;
   kind: string;
   duration_seconds: number | null;
+  tags: string[]; // LLM tags (item_tags), sorted; stored for the learned ranker, not scored yet
 };
 
 export const features = ({ item_id: _, ...rest }: Candidate) => rest;

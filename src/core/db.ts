@@ -1,4 +1,5 @@
 import postgres from "postgres";
+import { SEED_DROP, SEED_LLM_ALIASES, SEED_MERGE, SEED_TAGS } from "./tags/seed";
 
 export type Sql = postgres.Sql;
 export type Db = postgres.Sql | postgres.TransactionSql;
@@ -8,6 +9,17 @@ export const BACKFILL_SOURCE_EVENTS = `
   INSERT INTO source_events (source_id, type, at)
     SELECT id, 'added', created_at FROM sources
     UNION ALL SELECT id, 'removed', unsubscribed_at FROM sources WHERE unsubscribed_at IS NOT NULL;`;
+
+const lit = (s: string | null) => (s === null ? "NULL" : `'${s.replace(/'/g, "''")}'`);
+
+/** Migration 11's seed: the tag list, manual aliases (drop list -> NULL, synonyms -> tag), then Gemma's aliases. */
+const TAG_SEED = `
+  INSERT INTO tags (tag, created_at) VALUES ${SEED_TAGS.map((t) => `(${lit(t)}, now())`).join(", ")};
+  INSERT INTO tag_aliases (free_tag, tag, origin, model, created_at) VALUES
+    ${[...SEED_DROP.map((t) => [t, null] as const), ...Object.entries(SEED_MERGE)].map(([f, t]) => `(${lit(f)}, ${lit(t)}, 'manual', NULL, now())`).join(", ")};
+  INSERT INTO tag_aliases (free_tag, tag, origin, model, created_at) VALUES
+    ${Object.entries(SEED_LLM_ALIASES).map(([f, t]) => `(${lit(f)}, ${lit(t)}, 'llm', 'gemma-4-12b-it-qat-q4_0', now())`).join(", ")}
+  ON CONFLICT (free_tag) DO NOTHING;`;
 
 // Migration N is MIGRATIONS[N - 1]. schema_version holds the last one applied. Append only.
 // Names match the old Python app's SQLite schema (alembic 0001 + 0002), which was imported on the 2.0.0 deploy.
@@ -176,6 +188,34 @@ export const MIGRATIONS: string[] = [
     setweight(to_tsvector('english', left(text, 100000)), 'C')
   ) STORED;
   CREATE INDEX items_search ON items USING gin (search);
+  `,
+  // 11: LLM tags (BUDGIE-22). item_tags_open keeps the model's free tags, so a list change needs no new stage 1 calls.
+  // tag_aliases maps a free tag onto the list (tag NULL = none); manual rows win over llm ones. item_tags is rebuilt from both.
+  `
+  CREATE TABLE item_tags_open (
+    item_id integer PRIMARY KEY REFERENCES items(id) ON DELETE CASCADE,
+    model varchar(255) NOT NULL,
+    tags text[] NOT NULL,
+    created_at timestamptz NOT NULL
+  );
+  CREATE TABLE tags (
+    tag text PRIMARY KEY,
+    created_at timestamptz NOT NULL
+  );
+  CREATE TABLE tag_aliases (
+    free_tag text PRIMARY KEY,
+    tag text REFERENCES tags(tag) ON DELETE CASCADE,
+    origin varchar(8) NOT NULL CHECK (origin IN ('manual', 'llm')),
+    model varchar(255),
+    created_at timestamptz NOT NULL
+  );
+  CREATE TABLE item_tags (
+    item_id integer NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+    tag text NOT NULL REFERENCES tags(tag) ON DELETE CASCADE,
+    PRIMARY KEY (item_id, tag)
+  );
+  CREATE INDEX item_tags_tag ON item_tags (tag);
+  ${TAG_SEED}
   `,
 ];
 

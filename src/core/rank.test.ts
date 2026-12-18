@@ -3,7 +3,7 @@ import { type Candidate, lengthTerm, RANKER_VERSION, rulesScore } from "./rank";
 
 const BASE: Candidate = {
   item_id: 1, source_id: 1, author: null, word_count: 800, is_teaser: false, age_hours: 10,
-  source_ups: 0, source_downs: 0, clicks: 0, kind: "article", duration_seconds: null,
+  source_ups: 0, source_downs: 0, clicks: 0, kind: "article", duration_seconds: null, tags: [],
 };
 const score = (c: Partial<Candidate>) => rulesScore({ ...BASE, ...c });
 

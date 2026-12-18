@@ -31,7 +31,7 @@ One user (the owner). Success = the ideas on the page are interesting. Failure =
 
 ## Anti-goals
 
-- Using an LLM for ranking, summarizing, or extraction.
+- Using an LLM for ranking, summarizing, or extraction. Topic tags (BUDGIE-22, 2026-12-17) are the one LLM use: features the ranker reads, not a ranker.
 - A feed that drifts into one narrow topic (wildcard slots guard against this).
 - Filler: on a slow day the issue is shorter; it is not padded to 15.
 - Strangers polluting the training data.
@@ -115,6 +115,10 @@ Append-only where possible. Tables:
 - **`issues`** — `id, issue_date (unique), built_at, status (ok|failed), ranker_version, error`.
 - **`impressions`** — `id, issue_id, item_id, slot, is_wildcard, score, features (JSON snapshot of non-embedding features the ranker saw)`. Written when the issue is frozen.
 - **`events`** — `id, type (click|thumb_up|thumb_down|thumb_clear|page_view), impression_id (nullable), item_id (nullable), issue_id (nullable), created_at, user_agent`. A thumb's current value = the latest thumb event for that item.
+- **`item_tags_open`** — `item_id (PK), model, tags (text[]), created_at`. The LLM's free tags for a post (stage 1).
+- **`tags`** — `tag (PK), created_at`. The fixed tag list.
+- **`tag_aliases`** — `free_tag (PK), tag (NULL = none), origin (manual|llm), model, created_at`. Maps a free tag onto the list; manual rows win.
+- **`item_tags`** — `item_id, tag`, PK `(item_id, tag)`. Final tags, rebuilt from the two tables above.
 - **`ranker_models`** — `version, trained_at, n_labels, metrics (JSON), artifact_path`.
 
 **Export:** a script writes `items`, `impressions`, `events` (and `embeddings`, `sources`) to Parquet for training other models.
@@ -123,7 +127,7 @@ Append-only where possible. Tables:
 
 **Candidates:** items not shown in any earlier issue, published (or first seen, if no date) within the last **7 days**.
 
-**Features:** the e5 embedding (topic), source, author, `log(word_count)`, age in hours at build time.
+**Features:** the e5 embedding (topic), source, author, `log(word_count)`, age in hours at build time, and the post's LLM tags (see the README's Tags; stored in `impressions.features` since 2026-12-17, not scored yet).
 
 **v1 ranker (rules only):** a simple score from source track record (smoothed thumbs ratio per source, neutral at start), a length score that favors substantial posts, and recency decay. Clicks are only a tiebreaker. v1 still computes and stores embeddings and logs all features, so the next phase can train on day-one data.
 
@@ -143,6 +147,7 @@ Append-only where possible. Tables:
 | Time | Job |
 |---|---|
 | 6:00, 18:00 | Ingest all active sources |
+| 6:15, 18:15 | Tag new articles with the LLM (skipped when there is nothing new) |
 | 6:30 | Build and freeze today's issue; write impressions |
 | 7:00 | Page shows today's issue (until then, `/` shows the latest frozen issue) |
 | 7:00 | Send email |
@@ -183,7 +188,7 @@ Resend, sent at 7:00am ET to the owner.
 
 ## Config (env vars)
 
-`BASE_URL`, `LINK_SIGNING_SECRET`, `BUDGIE_PROXY_SECRET`, `RESEND_API_KEY`, `EMAIL_FROM`, `EMAIL_TO`, `TZ=America/New_York`.
+`BASE_URL`, `LINK_SIGNING_SECRET`, `BUDGIE_PROXY_SECRET`, `RESEND_API_KEY`, `EMAIL_FROM`, `EMAIL_TO`, `TZ=America/New_York`, `INFERENCE_URL`, `INFERENCE_KEY`, `INFERENCE_SECRET` (optional `INFERENCE_MODEL`).
 
 ## Deployment
 
