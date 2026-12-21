@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { IBM_Plex_Mono } from "next/font/google";
+import { DemoBar } from "@/components/DemoBar";
 import { Nav } from "@/components/Nav";
 import "./globals.css";
 
@@ -12,6 +13,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   return (
     <html lang="en" className={plexMono.variable}>
       <body>
+        <DemoBar />
         <Nav />
         <main className="mx-auto max-w-[38rem] px-[1.1rem] pt-8 pb-16 lg:pt-12">{children}</main>
       </body>
