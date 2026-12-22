@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { List } from "@/core/lists";
+import { withBase } from "@/demo/flag";
 
 /** Sent on window after a list change, so every card for the item and the Queue section catch up. */
 export const LIST_EVENT = "budgie:lists";
@@ -25,7 +26,7 @@ export function useLists(itemId: number | undefined, initial: List[] | undefined
     if (itemId === undefined || !lists) return;
     setBusy(true);
     try {
-      const resp = await fetch("/api/lists", {
+      const resp = await fetch(withBase("/api/lists"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ item_id: itemId, list, on: !lists.includes(list) }),

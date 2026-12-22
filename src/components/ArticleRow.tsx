@@ -4,6 +4,7 @@ import { CardMenu } from "./CardMenu";
 import { CardStatus } from "./CardStatus";
 import { Preview } from "./Preview";
 import { listItem } from "./ui";
+import { withBase } from "@/demo/flag";
 
 type Props = {
   /** The original post, and the menu's "Read the original". Title and preview open `readerHref` instead when budgie can show it. */
@@ -31,7 +32,7 @@ type Props = {
 /** The one article list row: preview, title with the ⋯ menu top right, meta with the status line bottom right. */
 export function ArticleRow(props: Props) {
   const { href, title, imageUrl, label, readerHref = null, meta, size = "md", done = false, itemId, lists, footer, menu = true, tags = [] } = props;
-  const open = readerHref ?? href;
+  const open = withBase(readerHref ?? href);
   const link = (
     <a href={open} className={`no-underline underline-offset-[3px] hover:underline ${done ? "text-faint" : ""}`}>{title}</a>
   );

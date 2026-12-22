@@ -5,6 +5,7 @@ import type { Listed } from "@/core/lists";
 import { LIST_EVENT, type ListChange } from "./useLists";
 import { ListedPosts } from "./ListedPosts";
 import { heading } from "./ui";
+import { withBase } from "@/demo/flag";
 
 /** The viewer's Queue above today's posts. It reloads when a post joins or leaves it, and hides when empty. */
 export function Queue({ initial }: { initial: Listed[] }) {
@@ -13,7 +14,7 @@ export function Queue({ initial }: { initial: Listed[] }) {
   useEffect(() => {
     const on = async (e: Event) => {
       if ((e as CustomEvent<ListChange>).detail.list !== "queue") return;
-      const resp = await fetch("/api/lists/queue");
+      const resp = await fetch(withBase("/api/lists/queue"));
       if (resp.ok) setItems((await resp.json()).items);
     };
     window.addEventListener(LIST_EVENT, on);

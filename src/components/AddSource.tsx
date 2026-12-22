@@ -3,11 +3,12 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { button, input } from "./ui";
+import { withBase } from "@/demo/flag";
 
 type Preview = { found: true; title: string; site_domain: string; preview_titles: string[] } | { found: false; message?: string };
 
 async function post(url: string, body: unknown) {
-  const resp = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const resp = await fetch(withBase(url), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   return { ok: resp.ok, data: await resp.json().catch(() => ({})) };
 }
 
