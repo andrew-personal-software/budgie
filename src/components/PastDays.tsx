@@ -6,6 +6,7 @@ import type { PastIssue } from "@/core/newsletter";
 import type { Post } from "@/core/posts";
 import { PostList } from "./PostList";
 import { heading, monthDay, postsFrom } from "./ui";
+import { withBase } from "@/demo/flag";
 
 type Day = { issue: PastIssue; posts: Post[]; lists: Map<number, List[]>; done: Set<number> };
 
@@ -20,7 +21,7 @@ export function PastDays({ first, signedIn }: { first: PastIssue | null; signedI
     setBusy(true);
     setFailed(false);
     try {
-      const resp = await fetch(`/api/days/${issue.issue_date}`);
+      const resp = await fetch(withBase(`/api/days/${issue.issue_date}`));
       if (!resp.ok) throw new Error(`${resp.status}`);
       const data: { posts: Post[]; lists: Record<string, List[]>; done: number[]; next: PastIssue | null } = await resp.json();
       const byId = <T,>(o: Record<string, T>) => new Map(Object.entries(o).map(([id, v]) => [Number(id), v]));

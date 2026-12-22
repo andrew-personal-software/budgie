@@ -3,6 +3,7 @@
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import type { List } from "@/core/lists";
 import { useLists } from "./useLists";
+import { withBase } from "@/demo/flag";
 
 type Props = {
   title: string; originalHref: string;
@@ -62,7 +63,7 @@ export function CardMenu({ title, originalHref, itemId, initial }: Props) {
       {open && (
         <div id={id} role="menu" aria-label={`Actions for ${title}`}
           className="absolute top-full right-0 z-20 mt-1 w-max min-w-[11rem] overflow-hidden rounded-md border border-rule bg-paper py-1 shadow-lg">
-          <a role="menuitem" href={originalHref} className={item}>Read the original</a>
+          <a role="menuitem" href={withBase(originalHref)} className={item}>Read the original</a>
           {lists && (
             <>
               <div role="separator" className="my-1 border-t border-rule" />

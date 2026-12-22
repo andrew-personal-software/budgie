@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { quietButton } from "./ui";
+import { withBase } from "@/demo/flag";
 
 type Result = { id: number; title: string; result: number | string };
 
@@ -32,7 +33,7 @@ export function Reingest({ path, label, onBusy }: { path: string; label: string;
     setFetching(true);
     setNote(null);
     try {
-      const resp = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+      const resp = await fetch(withBase(path), { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
       if (!resp.ok) return setNote("Refetch failed");
       const { results } = (await resp.json()) as { results: Result[] };
       const failed = results.filter((r) => typeof r.result === "string").length;

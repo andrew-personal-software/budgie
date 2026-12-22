@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { withBase } from "@/demo/flag";
 
 type Value = "up" | "down" | null;
 
@@ -11,7 +12,7 @@ export function Thumbs({ itemId, initial, disabled, className = "" }: { itemId: 
   async function press(v: "up" | "down") {
     setBusy(true);
     try {
-      const resp = await fetch("/api/feedback", {
+      const resp = await fetch(withBase("/api/feedback"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ item_id: itemId, value: value === v ? "clear" : v }),
