@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
-import { parseQuery, search } from "./search";
+import { parseQuery, search, searchSources } from "./search";
 import { testDb } from "./testdb";
 
 describe("parseQuery", () => {
@@ -175,5 +175,41 @@ describe("search", () => {
     expect((await run("kafka", 2))!.rows.length).toBe(5);
     const past = (await run("kafka", 9))!;
     expect([past.rows, past.total, past.pages]).toEqual([[], 25, 2]);
+  });
+
+  describe("sources", () => {
+    const srcIds = async (q: string) => (await searchSources(t.db, parseQuery(q))).map((s) => s.id);
+
+    test("name and site words match", async () => {
+      expect(await srcIds("uber")).toEqual([1]);
+      expect(await srcIds("netflixtechblog")).toEqual([2]);
+      expect(await srcIds("engineering")).toEqual([1]);
+      expect(await srcIds("tech blog")).toEqual([2]);
+      expect(await srcIds("kafka")).toEqual([]);
+    });
+
+    test("removed sources are left out", async () => {
+      await t.db`UPDATE sources SET status = 'unsubscribed' WHERE id = 1`;
+      expect(await srcIds("uber")).toEqual([]);
+    });
+
+    test("source and site qualifiers apply; post-only qualifiers match no source", async () => {
+      expect(await srcIds("blog source:netflix")).toEqual([2]);
+      expect(await srcIds("blog -source:netflix")).toEqual([]);
+      expect(await srcIds("uber site:uber.com")).toEqual([1]);
+      expect(await srcIds("uber author:ann")).toEqual([]);
+      expect(await srcIds("uber kind:video")).toEqual([]);
+    });
+
+    test("nothing to search", async () => {
+      expect(await srcIds("")).toEqual([]);
+      expect(await srcIds("source:uber")).toEqual([]);
+      expect(await srcIds("the")).toEqual([]);
+    });
+
+    test("hit fields", async () => {
+      expect(await searchSources(t.db, parseQuery("uber"))).toEqual([
+        { id: 1, title: "Uber Engineering", url: "https://eng.uber.com/feed", domain: "eng.uber.com", adapter: "rss", icon: null }]);
+    });
   });
 });

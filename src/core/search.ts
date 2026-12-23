@@ -70,14 +70,14 @@ function filterSql(db: Db, f: Filter) {
 }
 
 /** Same key: positives OR'd, each negative excluded. Different keys AND. */
-function filtersSql(db: Db, filters: Filter[]) {
+function filtersSql(db: Db, filters: Filter[], one: (f: Filter) => ReturnType<typeof filterSql> = (f) => filterSql(db, f)) {
   const and = (parts: ReturnType<typeof filterSql>[]) => parts.reduce((a, b) => db`${a} AND ${b}`, db`true`);
   const parts: ReturnType<typeof filterSql>[] = [];
   for (const key of new Set(filters.map((f) => f.key))) {
     const mine = filters.filter((f) => f.key === key);
-    const pos = mine.filter((f) => !f.negate).map((f) => filterSql(db, f));
+    const pos = mine.filter((f) => !f.negate).map(one);
     if (pos.length) parts.push(db`(${pos.reduce((a, b) => db`${a} OR ${b}`)})`);
-    for (const f of mine.filter((f) => f.negate)) parts.push(db`NOT (${filterSql(db, f)})`);
+    for (const f of mine.filter((f) => f.negate)) parts.push(db`NOT (${one(f)})`);
   }
   return and(parts);
 }
@@ -121,4 +121,30 @@ export async function search(db: Db, q: ParsedQuery, page: number, now: Date): P
     page, pages: Math.max(1, Math.ceil(n / PER_PAGE)), total: n,
     rows: rows.map((r) => ({ itemId: r.id, score: Number(r.score), snippet: r.snippet })),
   };
+}
+
+/** A source whose name or site matches the query, shown in the results next to its posts. */
+export type SourceHit = { id: number; title: string; url: string; domain: string; adapter: string; icon: string | null };
+
+// Qualifiers that say something about a source; any other (author, kind, dates) is about posts, so no source matches.
+const SOURCE_KEYS: QualifierKey[] = ["source", "site"];
+
+/**
+ * Active sources whose name or site (also split on dots) matches the free text and that pass any `source:` and `site:`
+ * qualifiers, best match first. Empty when there is no free text or a qualifier only posts have.
+ */
+export async function searchSources(db: Db, q: ParsedQuery): Promise<SourceHit[]> {
+  if (!q.text || q.filters.some((f) => !SOURCE_KEYS.includes(f.key))) return [];
+  const tsq = db`websearch_to_tsquery('english', ${q.text})`;
+  const [{ words }] = await db`SELECT numnode(${tsq}) > 0 AS words`;
+  if (!words) return [];
+  const doc = db`to_tsvector('english', s.title || ' ' || s.site_domain || ' ' || replace(s.site_domain, '.', ' '))`;
+  const filter = (f: Filter) => f.key === "source"
+    ? db`(s.title ILIKE ${like(f.value)} OR s.site_domain ILIKE ${like(f.value)})`
+    : db`s.site_domain ILIKE ${like(f.value)}`;
+  const rows = await db<{ id: number; title: string; input_url: string; site_domain: string; adapter: string; icon_url: string | null }[]>`
+    SELECT s.id, s.title, s.input_url, s.site_domain, s.adapter, s.icon_url FROM sources s
+    WHERE s.status = 'active' AND ${doc} @@ ${tsq} AND ${filtersSql(db, q.filters, filter)}
+    ORDER BY ts_rank(${doc}, ${tsq}) DESC, s.title, s.id`;
+  return rows.map((r) => ({ id: r.id, title: r.title, url: r.input_url, domain: r.site_domain, adapter: r.adapter, icon: r.icon_url }));
 }
