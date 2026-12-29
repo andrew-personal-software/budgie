@@ -43,6 +43,8 @@ sources:
     title: Goodfire
   - url: https://arenamag.com/articles
     title: Arena
+  - url: https://thinkingmachines.ai/blog
+    title: Thinking Machines
   # Listing page: post links read from the blog's index page. Pinned because
   # Anthropic's posts live under /research/ and Uber's sitemap gives category pages.
   - url: https://www.anthropic.com/engineering
@@ -51,3 +53,7 @@ sources:
   - url: https://www.uber.com/us/en/blog/engineering/
     adapter: listing
     title: Uber
+  - url: https://crowdhailer.me
+    adapter: listing
+    include: ^/\d{4}-\d{2}-\d{2}/   # posts are /YYYY-MM-DD/slug; the home page is the index
+    title: Peter Saxton

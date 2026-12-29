@@ -113,7 +113,8 @@ export class ListingAdapter implements Adapter {
     } catch {
       return null;
     }
-    if (!u.pathname.replace(/\//g, "")) return null;
+    // a home page only with a pinned rule: unpinned, it would claim every site's front page
+    if (!include && !u.pathname.replace(/\//g, "")) return null;
     let r: Resp;
     try {
       r = await client.get(url);

@@ -68,6 +68,8 @@ test("discover", async () => {
   expect(await a.discover(`${ANTH}/engineering`, new FakeWeb(anthRoutes(["only-one", "two"])).client())).toBeNull();
   expect(await a.discover(`${ANTH}/engineering`, new FakeWeb().client())).toBeNull();
   expect(await a.discover(`${ANTH}/`, new FakeWeb().client())).toBeNull();
+  const home = new FakeWeb({ [`${ANTH}/`]: anthropicListing(ANTH_SLUGS) }).client();
+  expect((await a.discover(`${ANTH}/`, home, { include: "^/research/post-" }))?.previewTitles).toEqual(["Post 1", "Post 2", "Post 3"]);
   await expect(a.discover(`${ANTH}/engineering`, new FakeWeb(anthRoutes()).client(), { include: "(" })).rejects.toThrow(SyntaxError);
   const cfg = await a.discover(`${ANTH}/engineering`, new FakeWeb(anthRoutes()).client(), { include: "^/research/post-[1-4]$" });
   expect(cfg?.config).toEqual({ listing_url: `${ANTH}/engineering`, include: "^/research/post-[1-4]$" });
