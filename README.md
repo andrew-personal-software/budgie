@@ -35,11 +35,13 @@ Vercel serves the site at `https://budgie.andrewminghanjiang.com`. The portfolio
 
 ## Sign-in
 
-Each person has a token. `pnpm budgie user add NAME` prints a new one (`--owner` for you); send it to them. They paste it at `/login`, and a signed cookie keeps them in for a year. The API also takes `Authorization: Bearer <token>` (the phone's share sheet, `docs/share-shortcut.md`).
+Anyone can open the site and read every page, without signing in. **Admin** on the right of the nav opens `/login`; signed in, it reads **Sign out**.
+
+Each person who signs in has a token. `pnpm budgie user add NAME` prints a new one (`--owner` for you); send it to them. They paste it at `/login`, and a signed cookie keeps them in for a year. The API also takes `Authorization: Bearer <token>` (the phone's share sheet, `docs/share-shortcut.md`).
 
 - The owner: adds, removes and refetches sources, sees Activity, and their clicks count as reads.
-- Everyone else can read every page, and keep their own Saved posts and Queue.
-- No sign-in: `/login`, `/api/version`, `/healthz`, and the email's `/e` and `/re` links. Those links count as the owner's reads. `/re` then opens `/read`, which needs sign-in.
+- Other signed-in users also keep their own Saved posts and Queue.
+- Visitors read only: no Saved or Queue, and their clicks are not reads. The email's `/e` and `/re` links count as the owner's reads.
 - `/api` writes need the owner (any signed-in user for `/api/lists`) and `Content-Type: application/json` (the CSRF guard).
 - `user remove NAME` stops new sign-ins with that token. Browsers already signed in stay in until you change `SESSION_SECRET` (that signs everyone out).
 

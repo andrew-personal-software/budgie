@@ -9,7 +9,7 @@ import { isSearchShortcut } from "./searchShortcut";
 const iconButton = "-my-2 -mr-2 ml-auto p-2 text-muted hover:text-ink sm:hidden";
 // Desktop: the bar on the right of the nav. Phones: hidden until opened, then over the whole nav row.
 const bar = (open: boolean) =>
-  `${open ? "absolute inset-0 flex" : "hidden"} items-center gap-3 bg-paper sm:static sm:ml-auto sm:flex sm:basis-[13rem] sm:bg-transparent`;
+  `${open ? "absolute inset-0 flex" : "hidden"} items-center gap-3 bg-paper sm:static sm:ml-auto sm:flex sm:basis-[10.5rem] sm:bg-transparent`;
 
 /**
  * The nav's search bar, GitHub style: "/" focuses it from anywhere but a text field. On phones it is an icon that opens
@@ -62,7 +62,7 @@ export function NavSearchFallback() {
   return (
     <>
       <span aria-hidden className={iconButton}><SearchIcon className="block" /></span>
-      <SearchBoxPlaceholder className="hidden sm:ml-auto sm:block sm:basis-[13rem]" />
+      <SearchBoxPlaceholder className="hidden sm:ml-auto sm:block sm:basis-[10.5rem]" />
     </>
   );
 }

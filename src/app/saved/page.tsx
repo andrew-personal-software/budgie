@@ -13,7 +13,8 @@ export default async function Saved() {
   const items = viewer ? await listed(db(), viewer, "saved") : [];
   return (
     <Page title="Saved">
-      {items.length ? <ListedPosts items={items} /> : <Empty>Nothing saved yet. Open the ⋯ menu on a post and pick Save.</Empty>}
+      {items.length ? <ListedPosts items={items} />
+        : <Empty>{viewer ? "Nothing saved yet. Open the ⋯ menu on a post and pick Save." : "Sign in to save posts."}</Empty>}
     </Page>
   );
 }
