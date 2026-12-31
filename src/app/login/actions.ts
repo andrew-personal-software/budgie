@@ -18,3 +18,9 @@ export async function login(form: FormData): Promise<void> {
   });
   redirect(next);
 }
+
+/** Forgets the session cookie on this browser, then opens the landing page. */
+export async function logout(): Promise<void> {
+  (await cookies()).delete(SESSION_COOKIE);
+  redirect("/");
+}

@@ -23,7 +23,8 @@ Andrew owns it. A few other people browse it as it is arranged today. Nothing is
   token; `user remove NAME` and `user list` manage them. `/login` takes the token and sets a signed cookie (HMAC with
   `SESSION_SECRET`, 1 year) that holds the username and owner flag. The API also takes `Authorization: Bearer <token>`
   (the phone share sheet). Usernames stay the Authentik ones, so Saved and Queue carry over.
-  No sign-in: `/login`, `/api/version`, `/healthz`, and the email's `/e` and `/re` links. Pages send anyone else to `/login`.
+  Update (same day): anyone can read the pages without signing in. Sign-in moved to an **Admin** link on the right of
+  the nav (**Sign out** when signed in). The API routes still check every write.
 - **Who can do what:** unchanged from today. Owner only: add, remove and refetch sources, Activity, and clicks count as reads.
 - **Ranker:** `rank.ts`, thumbs (UI, `/api/feedback`) and the per-source cap go. An issue holds every post from the last 7 days
   from active sources that no issue showed yet, newest first. Old thumbs, scores and `ranker_models` stay in the database.
