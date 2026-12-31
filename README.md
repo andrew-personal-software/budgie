@@ -1,52 +1,67 @@
 # Newsletter
 
-A daily page of tech posts from sources you pick. The page is ready at 7:00 a.m. US Eastern. An email with links to it and to each post goes out at the same time. Thumbs up/down train the next ranker. An LLM tags each article with topics (features for that ranker); it does not rank, summarize or rewrite posts.
+A daily page of tech posts from sources you pick. The page is ready at 7:00 a.m. US Eastern. An email with links to it and to each post goes out at the same time. Each day's page holds every new post, newest first: nothing ranks or caps them. An LLM tags each article with topics; it does not summarize or rewrite posts.
 
-Spec: `docs/design.md`. Migration to TypeScript: `docs/superpowers/specs/2026-12-10-ts-migration-design.md`. Deferred work: `TODO.md`.
+Spec: `docs/design.md`. Hosting on Vercel: `docs/superpowers/specs/2026-12-31-vercel-live-design.md`. Migration to TypeScript: `docs/superpowers/specs/2026-12-10-ts-migration-design.md`. Deferred work: `TODO.md`.
 
 ## How it runs
 
-A hawk podman app (like dodo) on the mini PC, served to the tailnet only at `https://budgie.andrewminghanjiang.com`.
+Vercel serves the site at `https://budgie.andrewminghanjiang.com`. The portfolio's `/budgie` redirects there.
 
-- **Web:** Next.js (`src/app`), Tailwind, the `postgres` package. Rows are in budgie's schema in hawk's shared Postgres (with pgvector).
-- **Jobs:** hawk timers in `deploy/hawk.json`, all US Eastern:
-  - `ingest` at 06:00 and 18:00: subscribes to new `sources.yaml` entries, then fetches every active source.
-  - `tag` at 06:15 and 18:15: LLM tags for new articles (see Tags). With nothing new it calls nothing.
-  - `build` at 06:30: builds today's issue.
-  - `email` at 07:00: builds the issue first if it is missing, then sends. It sends nothing outside 07:00–08:00 (for example after a late boot).
-- **Alerts:** a job that exits non-zero fails its unit, and hawk posts to Discord (`OnFailure=hawk-notify@`). That happens when:
-  - `ingest` crashes (DB down, a bug) or **every** active source failed in the run. One or a few failing sources do not alert: they show red on `/sources` (`last_error`) and in the log as `FAILED <title>: <error>`. `sources.yaml` entries no adapter reads are logged as `FAILED <url>` and do not alert either.
-  - `tag`: the inference service is not ready 4 minutes after the wake call (bad deploy, Modal credits used up, wrong auth), it stops answering, or every call failed. The next run picks up the untagged posts.
+- **Web:** Next.js (`src/app`), Tailwind, the `postgres` package. Rows are in schema `budgie` on Neon (with pgvector). The Neon role's `search_path` is `budgie, public`.
+- **Jobs:** GitHub Actions (`.github/workflows/jobs.yml`), cron in UTC:
+  - `daily` at 09:30 UTC (04:30 EST, 05:30 EDT): subscribes to new `sources.yaml` entries and fetches every active source, then LLM tags for new articles (see Tags), then builds today's issue. Tag and build run even when ingest failed.
+  - `email` at 11:05 and 12:05 UTC: one of them is about 07:05 ET in any season. It builds the issue first if it is missing, then sends. It sends once a day (`issues.emailed_at`), and only between 07:00 and 09:00 ET.
+  - Run one now: **Actions** → **jobs** → **Run workflow**, or `gh workflow run jobs.yml -f job=daily`.
+  - GitHub turns off scheduled workflows in a public repo after 60 days with no commits. Turn it on again under **Actions**.
+- **Alerts:** a failed step fails the run, and GitHub emails you. That happens when:
+  - `ingest` crashes (DB down, a bug) or **every** active source failed in the run. One or a few failing sources do not fail it: they show red on `/sources` (`last_error`) and in the log as `FAILED <title>: <error>`.
+  - `tag`: the inference service is not ready 4 minutes after the wake call, it stops answering, or every call failed. The next run picks up the untagged posts.
   - `build` fails to build the issue.
-  - `email` fails to send (Resend error, missing env). Outside 07:00–08:00 it exits 0 without sending.
+  - `email` fails to send (Resend error, missing env).
 - **Jobs code:** `node dist/jobs.js <command>` (`src/cli/jobs.ts`), the same CLI you run by hand.
-- **Migrate:** each deploy runs `node dist/migrate.js`. On the first deploy it also copies `/data/newsletter.sqlite` (the old DB) into Postgres.
-- **Backups:** hawk dumps the schema at 03:15 and before each migrate, in `/var/backups/budgie`.
+- **Deploy:** every push to `main` runs the tests, tags a release, migrates Neon (`node dist/migrate.js`), then `vercel build` and `vercel deploy --prebuilt` with a token (the Hobby plan can't build this org's repos). It stops if a key is missing in Vercel.
+- **Backups:** Neon's history (point-in-time restore).
 
-Secrets are in `/etc/budgie/budgie.env` (`.env.example`). Every push to `main` deploys through hawk.
+### Keys
+
+| Where | Keys |
+|---|---|
+| Vercel (Production) | `DATABASE_URL` (pooled), `LINK_SIGNING_SECRET`, `SESSION_SECRET`, `BASE_URL`, `YOUTUBE_API_KEY` |
+| GitHub secrets | `DATABASE_URL` (direct), `LINK_SIGNING_SECRET`, `YOUTUBE_API_KEY`, `RESEND_API_KEY`, `EMAIL_TO`, `INFERENCE_KEY`, `INFERENCE_SECRET`, `VERCEL_TOKEN` |
+| GitHub variables | `BASE_URL`, `EMAIL_FROM`, `INFERENCE_URL`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID` |
+
+`.env.example` says what each one is. Keep `LINK_SIGNING_SECRET` the same as on the mini PC, so old email links still work.
 
 ## Sign-in
 
-Authentik signs you in, like sparrow and crow. Caddy (hawk `AUTH=authentik`) checks the session and sends `X-Authentik-Username`, `X-Authentik-Groups` and `X-Budgie-Proxy-Secret`. Budgie trusts the headers only when the secret matches `BUDGIE_PROXY_SECRET` (`src/core/auth.ts`, `src/proxy.ts`).
+Each person has a token. `pnpm budgie user add NAME` prints a new one (`--owner` for you); send it to them. They paste it at `/login`, and a signed cookie keeps them in for a year. The API also takes `Authorization: Bearer <token>` (the phone's share sheet, `docs/share-shortcut.md`).
 
-- Group `budgie-admin` is the owner: thumbs, Activity, adding and removing sources, and clicks count as reads.
-- Group `budgie-user` can read the pages, and keep their own Saved posts and Queue. Other users get 403.
-- No sign-in: `/api/version`, `/healthz`, and the email's `/e` and `/re` links (hawk `AUTH_OPEN`). Those links count as the owner's reads. `/re` then opens `/read`, which needs sign-in.
-- The phone share sheet sends an Authentik app password (`docs/share-shortcut.md`).
+- The owner: adds, removes and refetches sources, sees Activity, and their clicks count as reads.
+- Everyone else can read every page, and keep their own Saved posts and Queue.
+- No sign-in: `/login`, `/api/version`, `/healthz`, and the email's `/e` and `/re` links. Those links count as the owner's reads. `/re` then opens `/read`, which needs sign-in.
 - `/api` writes need the owner (any signed-in user for `/api/lists`) and `Content-Type: application/json` (the CSRF guard).
+- `user remove NAME` stops new sign-ins with that token. Browsers already signed in stay in until you change `SESSION_SECRET` (that signs everyone out).
 
-Moving from the old password login (BUDGIE-21), in this order, so nobody is locked out:
+Run user commands against Neon: `DATABASE_URL='<direct URL>' pnpm budgie user add ann`.
 
-1. Authentik: application `budgie`, proxy provider, forward auth (single application), external host `https://budgie.andrewminghanjiang.com`. Make groups `budgie-admin` (you) and `budgie-user`, bind both, and add the app to the embedded outpost.
-2. Make a secret (`openssl rand -base64 32`). Put it in `/etc/caddy/caddy.env` and `/etc/budgie/budgie.env` as `BUDGIE_PROXY_SECRET`.
-3. Ship the hawk PR (`AUTH=authentik`, `AUTH_OPEN` in `apps/budgie.env`), then `sudo hawk-update` and `sudo hawk setup budgie <checkout>`. The old budgie keeps working behind Authentik. Only the share sheet's old bearer token stops.
-4. Change the phone shortcut to the app password (`docs/share-shortcut.md`).
-5. Merge this change. Check `/`, `/sources` (Unsubscribe shows), thumbs, Activity, a `/e` link from an old email in a private window, and the share sheet.
-6. Remove `APP_PASSWORD_HASH`, `SESSION_SECRET` and `API_TOKEN` from `/etc/budgie/budgie.env`.
+## Moving from the mini PC
+
+In this order:
+
+1. Neon: make a project (Postgres 17, AWS us-east-1, near Vercel's `iad1`). Copy the direct and the pooled connection URLs.
+2. On the mini PC, stop the timers: `sudo systemctl stop budgie-ingest.timer budgie-tag.timer budgie-build.timer budgie-email.timer`.
+3. Copy the data: `NEON_URL='<direct URL>' scripts/import-prod.sh`. It prints the row counts.
+4. Make your user with your Authentik username, so your Saved and Queue carry over: `DATABASE_URL='<direct URL>' pnpm budgie user add <username> --owner`. Make one for each other user the same way (without `--owner`).
+5. Vercel: in the demo's project, set the Vercel keys above, and add the domain `budgie.andrewminghanjiang.com`. GitHub: set the secrets and variables above.
+6. Merge this change. The deploy migrates Neon and ships the site.
+7. DNS: point `budgie.andrewminghanjiang.com` at Vercel (Vercel's domain page shows the record). Take budgie off the tailnet Caddy.
+8. Check: sign in at `/login`, `/`, `/sources` (Unsubscribe shows), Saved and Queue, Activity, a `/e` link from an old email in a private window, and the share sheet (new token, `docs/share-shortcut.md`). Run `daily` and `email` once from **Actions**.
+9. On the mini PC: stop and disable budgie in hawk, and drop schema `budgie` from hawk's Postgres once you trust Neon. Take the budgie app out of Authentik.
 
 ## Commands
 
-On the mini PC, run a job now: `sudo systemctl start budgie-ingest` (or `budgie-tag`, `budgie-build`, `budgie-email`). Logs: `journalctl -u budgie-ingest`.
+Run a job now: `gh workflow run jobs.yml -f job=daily` (or `email`). Logs: the run's page under **Actions**.
 
 On your laptop: `pnpm budgie <command>`. It uses the dev DB (schema `budgie`) unless `DATABASE_URL` is set.
 
@@ -55,22 +70,23 @@ On your laptop: `pnpm budgie <command>`. It uses the dev DB (schema `budgie`) un
 | `seed PATH` | Subscribe to every URL in a YAML file (`sources: [url, ...]`; an entry can also be `{url, title, adapter, include, ticket}`; `title` is the display name). Brings back unsubscribed sources. |
 | `ingest [--seed PATH]` | Fetch new posts from all active sources |
 | `build [--date YYYY-MM-DD]` | Build an issue (safe to re-run; replaces a failed one) |
-| `email [--job]` | Send today's email now |
+| `email [--job]` | Send today's email now (`--job`: what the schedule runs: once a day, 07:00-09:00 ET) |
 | `preview URL` / `subscribe URL` | Find a source's feed, or subscribe to it (JSON out) |
 | `tag [--all]` | LLM tags for untagged articles of 150+ words (newest 100; `--all`: every one) |
 | `tags report` | Free tags the LLM mapped to none, by posts: candidates for new list tags |
 | `tags add TAG` | Add a list tag and rebuild `item_tags` (no stage 1 calls; the next `tag` run re-asks the none aliases) |
+| `user add NAME [--owner]` / `user remove NAME` / `user list` | Make a user (prints their token), take one away, or list them |
 | `ticket URL... [--parent BUDGIE-N]` | For each URL no adapter can read, file a Sparrow task with a probe report and add the URL to `pending:` in `sources.yaml` |
 
 ## Tags
 
-Each article of 150+ words gets 1-5 tags from a fixed list (table `tags`, seeded with 72), as training data for the learned ranker. Every issue stores a post's tags in `impressions.features`. Nothing on the page uses them yet.
+Each article of 150+ words gets 1-5 tags from a fixed list (table `tags`, seeded with 72), kept for tag chips and filters later. They were features for a ranker, which was deprecated when budgie moved to Vercel. Nothing on the page uses them yet.
 
 1. **Stage 1:** one LLM call per post (title, site, first 6000 chars) writes 2-5 free tags in the model's own words (`item_tags_open`).
 2. **Stage 2:** each free tag goes through `tag_aliases`: a manual row (drop list -> none, synonym -> tag) wins, then an exact list match, then an `llm` row. A free tag with no row gets one LLM call ("which list tag, or none"), stored for good.
 3. `item_tags` is rebuilt from both, so a list change needs no new stage 1 calls.
 
-The model is Gemma 4 12B on the inference service (TASK-14, app `inference` on Modal, one L4, scales to zero). Its code is in `deploy/modal/`; deploy it by hand (see its README). The `tag` job wakes it, polls `/health` every 5 s for up to 4 minutes, then sends at most 4 calls at a time. Settings: `INFERENCE_URL`, `INFERENCE_KEY`, `INFERENCE_SECRET` (Modal proxy auth token) in `/etc/budgie/budgie.env`.
+The model is Gemma 4 12B on the inference service (TASK-14, app `inference` on Modal, one L4, scales to zero). Its code is in `deploy/modal/`; deploy it by hand (see its README). The `tag` job wakes it, polls `/health` every 5 s for up to 4 minutes, then sends at most 4 calls at a time. Settings: `INFERENCE_URL`, `INFERENCE_KEY`, `INFERENCE_SECRET` (Modal proxy auth token), in GitHub (see Keys).
 
 To grow the list: `pnpm budgie tags report`, then `pnpm budgie tags add <tag>`. To fix a loose alias, update its `tag_aliases` row and set `origin = 'manual'`.
 
@@ -86,7 +102,7 @@ pnpm install
 pnpm dev
 ```
 
-`pnpm dev` starts the dev Postgres (container `budgie-dev-pg`, pgvector, on `127.0.0.1:55433`), migrates schema `budgie` and runs `next dev`. Put dev secrets in `.env.local` (`LINK_SIGNING_SECRET`). Without `BUDGIE_PROXY_SECRET`, dev treats you as the owner.
+`pnpm dev` starts the dev Postgres (container `budgie-dev-pg`, pgvector, on `127.0.0.1:55433`), migrates schema `budgie` and runs `next dev`. Put dev secrets in `.env.local` (`LINK_SIGNING_SECRET`). Without `SESSION_SECRET`, dev treats you as the owner.
 
 Tests: `pnpm test` (needs the dev Postgres; each test gets its own schema).
 
@@ -99,7 +115,7 @@ Budgie was a Python app (FastAPI, SQLite, systemd) until 2.0.0 (2026-12-10). Its
 Add a channel by its URL (`https://www.youtube.com/@handle`, `/channel/UC…`, `/user/…`, or any video URL) in `sources.yaml`, the web UI or the share sheet. Budgie uses the YouTube Data API v3, because YouTube's robots.txt blocks its channel feeds.
 
 1. In the Google Cloud console, turn on **YouTube Data API v3** and make an API key (APIs & Services → Credentials). Limit the key to that API.
-2. Put it in `/etc/budgie/budgie.env` as `YOUTUBE_API_KEY=…`, then restart the live slot (`hawk state budgie` names it): `sudo systemctl restart budgie-<slot>`. The jobs read it on their next run.
+2. Put it in Vercel and in GitHub secrets as `YOUTUBE_API_KEY` (see Keys), then redeploy. The jobs read it on their next run.
 
 Each channel costs 2 of the 10,000 free quota units a day per ingest. Videos of 3 min or less (Shorts) are skipped. Live and upcoming videos wait until they end. The page shows each video's thumbnail and running time.
 

@@ -1,4 +1,4 @@
-import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 
 const b64 = (b: Buffer) => b.toString("base64url");
 const same = (a: string | Buffer, b: string | Buffer) => {
@@ -43,33 +43,49 @@ export const unsignReaderLink = (token: string, secret: string) => unsignLink(to
 export const signReaderEmailLink = (id: number, secret: string) => signLink(id, secret, "nl-email-reader");
 export const unsignReaderEmailLink = (token: string, secret: string) => unsignLink(token, secret, "nl-email-reader");
 
-export const OWNER_GROUP = "budgie-admin";
-export const READER_GROUP = "budgie-user";
-const USERNAME = /^[a-z0-9._@-]+$/i;
+const USERNAME = /^[a-z0-9._@-]{1,64}$/i;
+export const isUsername = (s: string) => USERNAME.test(s);
 
 export type Viewer = { username: string; owner: boolean };
 
-export class AuthError extends Error {
-  constructor(public status: 401 | 403, message: string) {
-    super(message);
+export const SESSION_COOKIE = "budgie-session";
+export const SESSION_DAYS = 365;
+
+/** A new sign-in token (what `pnpm budgie user add` prints) and the hash the users table keeps. */
+export const newToken = () => randomBytes(32).toString("base64url");
+export const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
+
+const sessionSig = (payload: string, secret: string) => b64(createHmac("sha256", secret).update("budgie-session." + payload).digest());
+
+/** The signed session cookie's value: who, owner or not, and when it ends. */
+export function sessionValue(v: Viewer, secret: string, now: Date): string {
+  const exp = Math.floor(now.getTime() / 1000) + SESSION_DAYS * 86400;
+  const payload = b64(Buffer.from(JSON.stringify({ u: v.username, o: v.owner, exp })));
+  return `${payload}.${sessionSig(payload, secret)}`;
+}
+
+/** The viewer a session cookie names, or null when it is forged, malformed or expired. */
+export function viewerFromSession(value: string | undefined, secret: string, now: Date): Viewer | null {
+  const i = value?.lastIndexOf(".") ?? -1;
+  if (!value || !secret || i < 0) return null;
+  const payload = value.slice(0, i);
+  if (!same(value.slice(i + 1), sessionSig(payload, secret))) return null;
+  try {
+    const { u, o, exp } = JSON.parse(Buffer.from(payload, "base64url").toString());
+    if (typeof u !== "string" || !isUsername(u) || typeof o !== "boolean" || typeof exp !== "number") return null;
+    return exp * 1000 > now.getTime() ? { username: u, owner: o } : null;
+  } catch {
+    return null;
   }
 }
 
-/**
- * Who sent the request. Caddy's forward auth adds X-Budgie-Proxy-Secret and the X-Authentik-* headers, and
- * strips them from the client. Without the secret, nobody is signed in. Dev without BUDGIE_PROXY_SECRET is the owner.
- * Returns null when nobody is signed in; throws 403 for a signed-in user outside the budgie groups.
- */
-export function viewerFrom(h: Headers, secret: string | undefined, production: boolean): Viewer | null {
-  if (!secret) {
-    if (production) throw new AuthError(401, "server misconfigured: set BUDGIE_PROXY_SECRET");
-    return { username: "dev", owner: true };
-  }
-  if (!same(h.get("x-budgie-proxy-secret") ?? "", secret)) return null;
-  const username = h.get("x-authentik-username");
-  if (!username) return null;
-  if (!USERNAME.test(username)) throw new AuthError(403, "invalid username");
-  const groups = (h.get("x-authentik-groups") ?? "").split("|");
-  if (!groups.includes(OWNER_GROUP) && !groups.includes(READER_GROUP)) throw new AuthError(403, "no access to budgie");
-  return { username, owner: groups.includes(OWNER_GROUP) };
+/** The session cookie's value from a Cookie header. */
+export function sessionFrom(h: Headers): string | undefined {
+  return /(?:^|;\s*)budgie-session=([^;]+)/.exec(h.get("cookie") ?? "")?.[1];
 }
+
+/** The token from `Authorization: Bearer <token>`. */
+export const bearerFrom = (h: Headers) => /^Bearer\s+(\S+)$/i.exec(h.get("authorization") ?? "")?.[1];
+
+/** Where to go after sign-in: a path on this site ("/x", not "//host" or a full URL), else "/". */
+export const safeNext = (next: unknown) => (typeof next === "string" && /^\/(?![/\\])/.test(next) ? next : "/");

@@ -1,40 +1,37 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { AuthError, viewerFrom } from "@/core/auth";
-import { DEMO, VISITOR_COOKIE } from "@/demo/flag";
+import { bearerFrom, SESSION_COOKIE, sessionValue } from "@/core/auth";
+import { userByToken } from "@/core/users";
+import { db } from "@/server/db";
+import { viewerOf } from "@/server/owner";
 
-// No sign-in: uptime checks, and the email's signed links (only the owner gets the email). hawk's Caddy site
-// skips Authentik for the same paths (AUTH_OPEN in hawk's apps/budgie.env).
-const OPEN = [/^\/api\/version$/, /^\/healthz$/, /^\/e\/[^/]+$/, /^\/re\/[^/]+$/];
-// In the demo, adding and refetching sources would fetch real sites into the sample data.
-const DEMO_OFF = [/^\/api\/sources$/, /^\/api\/sources\/preview$/, /^\/api\/sources\/(\d+\/)?ingest$/];
+// No sign-in: the sign-in page, uptime checks, and the email's signed links (only the owner gets the email).
+const OPEN = [/^\/login$/, /^\/api\/version$/, /^\/healthz$/, /^\/e\/[^/]+$/, /^\/re\/[^/]+$/];
 
-/** Turns away requests without an Authentik user in a budgie group. Caddy already sent them to sign in. */
-export function proxy(req: NextRequest): Response {
-  const { pathname } = req.nextUrl;
-  // The demo has no sign-in: everyone is its owner (`viewerOf`). Each visitor gets an id for their changes (src/demo/visitor.ts).
-  if (DEMO) {
-    if (req.method === "POST" && DEMO_OFF.some((p) => p.test(pathname))) {
-      const message = "The demo can't add or refetch sources.";
-      return Response.json({ detail: message, message }, { status: 403 });
-    }
-    if (req.cookies.has(VISITOR_COOKIE)) return NextResponse.next();
-    const id = crypto.randomUUID();
-    req.cookies.set(VISITOR_COOKIE, id);
-    const res = NextResponse.next({ request: { headers: req.headers } });
-    res.cookies.set(VISITOR_COOKIE, id, { path: req.nextUrl.basePath || "/", httpOnly: true, sameSite: "lax" });
-    return res;
+const refuse = (req: NextRequest, detail: string) => {
+  const { pathname, search } = req.nextUrl;
+  if (pathname.startsWith("/api/")) return Response.json({ detail }, { status: 401 });
+  const login = new URL("/login", req.url);
+  if (pathname !== "/") login.searchParams.set("next", pathname + search);
+  return NextResponse.redirect(login);
+};
+
+/**
+ * Turns away requests without a signed-in user: pages go to /login, the API answers 401. A bearer token (the phone's share
+ * sheet) becomes a session cookie on the request, so the routes read one kind of sign-in.
+ */
+export async function proxy(req: NextRequest): Promise<Response> {
+  if (OPEN.some((p) => p.test(req.nextUrl.pathname))) return NextResponse.next();
+  const bearer = bearerFrom(req.headers);
+  if (bearer) {
+    const user = await userByToken(db(), bearer);
+    const secret = process.env.SESSION_SECRET;
+    if (!user || !secret) return refuse(req, "bad token");
+    const headers = new Headers(req.headers);
+    headers.set("cookie", `${SESSION_COOKIE}=${sessionValue(user, secret, new Date())}`);
+    return NextResponse.next({ request: { headers } });
   }
-  if (OPEN.some((p) => p.test(pathname))) return NextResponse.next();
-  let status = 401;
-  let message = "not signed in";
-  try {
-    if (viewerFrom(req.headers, process.env.BUDGIE_PROXY_SECRET, process.env.NODE_ENV === "production")) return NextResponse.next();
-  } catch (err) {
-    if (!(err instanceof AuthError)) throw err;
-    ({ status, message } = err);
-  }
-  return pathname.startsWith("/api/") ? Response.json({ detail: message }, { status }) : new Response(message, { status });
+  return viewerOf(req.headers) ? NextResponse.next() : refuse(req, "not signed in");
 }
 
-// Everything but Next's static files. "/" on its own: under the demo's basePath the pattern misses the bare root.
-export const config = { matcher: ["/", "/((?!_next/static|_next/image|favicon.ico).*)"] };
+// Everything but Next's static files.
+export const config = { matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"] };

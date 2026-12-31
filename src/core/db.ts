@@ -222,6 +222,18 @@ export const MIGRATIONS: string[] = [
   `
   ALTER TABLE items DROP COLUMN content_html, DROP COLUMN html_checked_at, DROP COLUMN html_reason;
   `,
+  // 13: budgie on Vercel. Sign-in tokens replace Authentik; the ranker is gone, so impressions keep no score; the email job
+  // runs twice and sends once.
+  `
+  CREATE TABLE users (
+    username text PRIMARY KEY,
+    token_hash text NOT NULL UNIQUE,
+    owner boolean NOT NULL DEFAULT false,
+    created_at timestamptz NOT NULL DEFAULT now()
+  );
+  ALTER TABLE impressions ALTER COLUMN score DROP NOT NULL;
+  ALTER TABLE issues ADD COLUMN emailed_at timestamptz;
+  `,
 ];
 
 // Local dev and tests use the container from scripts/dev.sh. Deploys set DATABASE_URL.
@@ -229,10 +241,14 @@ export function dbUrl(): string {
   return process.env.DATABASE_URL ?? "postgres://postgres:dev@127.0.0.1:55433/postgres";
 }
 
-/** On a deploy the role's search_path already is `budgie, public`. */
+/**
+ * On Neon the role's search_path already is `budgie, public` (scripts/import-prod.sh sets it). Neon's pooler (a `-pooler` host)
+ * runs in transaction mode, which cannot keep prepared statements.
+ */
 export function connect(url = dbUrl(), schema = process.env.DATABASE_URL ? undefined : "budgie"): Sql {
   return postgres(url, {
     max: 5,
+    prepare: !url.includes("-pooler."),
     onnotice: () => {},
     transform: { undefined: null },
     connection: { TimeZone: "UTC", ...(schema ? { search_path: `${schema}, public` } : {}) },

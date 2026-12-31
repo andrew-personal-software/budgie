@@ -1,17 +1,14 @@
 import { headers } from "next/headers";
-import { AuthError, type Viewer, viewerFrom } from "@/core/auth";
-import { DEMO_USER } from "@/demo/data";
-import { DEMO } from "@/demo/flag";
+import { sessionFrom, type Viewer, viewerFromSession } from "@/core/auth";
 
-/** The signed-in Authentik user, or null. src/proxy.ts already turned away everyone else on gated paths. */
+/**
+ * The signed-in user, from the session cookie, or null. src/proxy.ts already turned away everyone else on gated paths, and
+ * turned a bearer token into a session cookie. Dev without SESSION_SECRET is the owner.
+ */
 export function viewerOf(h: Headers): Viewer | null {
-  if (DEMO) return { username: DEMO_USER, owner: true };
-  try {
-    return viewerFrom(h, process.env.BUDGIE_PROXY_SECRET, process.env.NODE_ENV === "production");
-  } catch (err) {
-    if (err instanceof AuthError) return null;
-    throw err;
-  }
+  const secret = process.env.SESSION_SECRET;
+  if (!secret) return process.env.NODE_ENV === "production" ? null : { username: "dev", owner: true };
+  return viewerFromSession(sessionFrom(h), secret, new Date());
 }
 
 export const currentViewer = async () => viewerOf(await headers());

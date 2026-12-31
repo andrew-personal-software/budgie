@@ -15,11 +15,44 @@ jobs:
   test:
     uses: ./.github/workflows/test.yml
 
-  # Release, then deploy on the mini PC: github.com/andrew-personal-software/hawk
-  hawk:
+  # Tags a release from the commit titles, migrates Neon, then deploys to Vercel with a token,
+  # because Vercel's Hobby plan can't build from this org's repos.
+  deploy:
     needs: test
-    uses: andrew-personal-software/hawk/.github/workflows/release.yml@main
+    runs-on: ubuntu-latest
     permissions:
       contents: write
-    with:
-      app: budgie
+    env:
+      VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL: pnpm dlx vercel@68.6.0
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+      - name: Check that Vercel has every key the app needs
+        run: |
+          keys=$($VERCEL env ls production --token "$VERCEL_TOKEN")
+          for k in DATABASE_URL LINK_SIGNING_SECRET SESSION_SECRET BASE_URL YOUTUBE_API_KEY; do
+            grep -qw "$k" <<<"$keys" || { echo "::error::$k is missing in Vercel (Production)"; exit 1; }
+          done
+      - env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: >
+          npx --yes
+          -p semantic-release@25.0.9
+          -p @semantic-release/commit-analyzer@13.0.1
+          -p @semantic-release/release-notes-generator@14.1.1
+          -p @semantic-release/github@12.0.10
+          -p conventional-changelog-conventionalcommits@9.3.1
+          semantic-release
+      - run: pnpm pkg set version="$(git describe --tags --abbrev=0 | sed 's/^v//')"
+      - name: Migrate Neon
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: pnpm exec tsup --silent && node dist/migrate.js
+      - run: $VERCEL pull --yes --environment=production --token "$VERCEL_TOKEN"
+      - run: $VERCEL build --prod --token "$VERCEL_TOKEN"
+      - run: $VERCEL deploy --prebuilt --prod --token "$VERCEL_TOKEN"

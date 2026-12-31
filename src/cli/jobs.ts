@@ -8,11 +8,12 @@ import { createTicket, pendingTicket, probe, SPARROW_PROJECT, trackPending } fro
 import { buildIssue } from "../core/issue";
 import { Inference } from "../core/tags/client";
 import { addTag, tagJob, tagsReport } from "../core/tags/tags";
+import { addUser, listUsers, removeUser } from "../core/users";
 
-// The hawk timers and hand runs: `node dist/jobs.js <command>` (on the laptop: `pnpm budgie <command>`).
+// The GitHub Actions jobs (.github/workflows/jobs.yml) and hand runs: `node dist/jobs.js <command>` (on the laptop: `pnpm budgie <command>`).
 const USAGE = `usage: jobs.js <command>
   build [--date YYYY-MM-DD]     build an issue (safe to re-run; replaces a failed one)
-  email [--job]                 send today's email (--job: the timer; builds a missing issue, sends only 07:00-08:00 ET)
+  email [--job]                 send today's email (--job: the schedule; builds a missing issue, sends once, 07:00-09:00 ET)
   ingest [--seed sources.yaml]  fetch new posts (--seed: first subscribe to new entries, without reactivating)
   seed sources.yaml             subscribe to every entry (brings back unsubscribed sources)
   preview URL | subscribe URL   find a source's feed, or subscribe to it (JSON out)
@@ -20,7 +21,9 @@ const USAGE = `usage: jobs.js <command>
                                 file a Sparrow task for each URL no adapter can read, and add it to pending:
   tag [--all]                   LLM tags for untagged articles (newest 100; --all: every one). Needs INFERENCE_URL
   tags report                   free tags the LLM mapped to none, by posts: candidates for new list tags
-  tags add TAG                  add a list tag; rebuilds item_tags, the next tag run re-asks the none aliases`;
+  tags add TAG                  add a list tag; rebuilds item_tags, the next tag run re-asks the none aliases
+  user add NAME [--owner]       make a user, or give one a new token (prints the token: send it to them)
+  user remove NAME | user list  take a user away (signed-in browsers stay in until SESSION_SECRET changes), or list them`;
 
 function env(name: string): string {
   const v = process.env[name];
@@ -69,7 +72,7 @@ async function withDb(cmd: string, rest: string[], sql: Sql): Promise<number> {
     const send = resendSender(env("RESEND_API_KEY"), env("EMAIL_FROM"));
     const cfg: EmailConfig = { baseUrl: env("BASE_URL"), linkSecret: env("LINK_SIGNING_SECRET"), emailTo: env("EMAIL_TO") };
     const subject = flag("--job") ? await emailJob(sql, now, send, cfg) : await sendDailyEmail(sql, issueDateFor(now), send, cfg);
-    console.log(subject ?? "outside the 07:00-08:00 ET window; not sent");
+    console.log(subject ?? "outside 07:00-09:00 ET, or already sent today; not sent");
     return 0;
   }
   if (cmd === "ingest" || cmd === "seed") {
@@ -98,6 +101,19 @@ async function withDb(cmd: string, rest: string[], sql: Sql): Promise<number> {
   if (cmd === "tags" && rest[0] === "add" && rest[1]) {
     const r = await addTag(sql, rest.slice(1).join(" "), now);
     console.log(`added "${r.tag}"; ${r.reopened} none aliases will be asked again on the next tag run`);
+    return 0;
+  }
+  if (cmd === "user" && rest[0] === "add" && rest[1]) {
+    console.log(await addUser(sql, rest[1], flag("--owner")));
+    return 0;
+  }
+  if (cmd === "user" && rest[0] === "remove" && rest[1]) {
+    if (await removeUser(sql, rest[1])) return 0;
+    console.error(`no user ${rest[1]}`);
+    return 1;
+  }
+  if (cmd === "user" && rest[0] === "list") {
+    for (const u of await listUsers(sql)) console.log(`${u.username}${u.owner ? " (owner)" : ""}`);
     return 0;
   }
   if (cmd === "subscribe" && rest[0]) {

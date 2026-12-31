@@ -1,15 +1,10 @@
 # TODO
 
-## Launch (do first)
-
-- **Deploy** — follow `README.md` "Deploy (mini PC)": push to GitHub, `sudo hawk runner ...`, `sudo hawk setup budgie <checkout>`, fill `/etc/budgie/budgie.env`, push to `main`, `sudo budgie seed sources.yaml`.
-
 ## v1 known gaps (from the final review)
 
-- Login limiter is one global limit (10 failures/hour), kept for v1: someone on the tailnet can block new logins for 1h, but the cookie and API token still work. Since the server is tailnet-only (2026-10-31), only tailnet devices can reach the login.
 - Title + author dedup has no time window, so a recurring title ("Monthly roundup") merges with the first one forever.
 - No private-IP guard on URLs followed from feeds and sitemaps.
-- No catch-up email if the worker restarts after 07:00 ET.
+- No catch-up email if GitHub starts both email runs after 09:00 ET.
 - `issues` table is missing from the Parquet export.
 - `backup_db` creates an empty DB when the path is wrong.
 - Pages with no date metadata get no date (first_seen_at is used). Items ingested by the Python app before 2.0.0 may still carry a guessed date.
@@ -27,7 +22,7 @@
 
 ## Embeddings
 
-- New items get no embedding since 2.0.0 (the Python embedder was removed). Old vectors are in `embeddings.vector` (pgvector). Add a TypeScript embedder (e.g. transformers.js with `intfloat/e5-base-v2`) before the learned ranker.
+- New items get no embedding since 2.0.0 (the Python embedder was removed). Old vectors are in `embeddings.vector` (pgvector). Add a TypeScript embedder (e.g. transformers.js with `intfloat/e5-base-v2`) if search or a ranker needs them.
 
 ## Tags (BUDGIE-22 follow-ups)
 
@@ -36,20 +31,13 @@
 - Tag videos, podcasts and short posts (v1 tags articles of 150+ words only).
 - Known weak spots: a wrong free tag gives a wrong final tag; some LLM aliases are loose (fix with a manual `tag_aliases` row); one alias applies to every post.
 
-## Ranker follow-ups (deferred from v1)
+## Ranker (deprecated 2026-12-31)
 
-- **Next phase: learned ranker.** Logistic regression on embedding + source + author + length + age + LLM tags, trained on thumbs. No minimum-thumbs gate; starts once v1 is built.
-- Stronger models trained on the logged dataset (e.g. LightGBM, learning-to-rank).
-- Position-bias correction using the logged impression slot.
-- Smarter exploration for wildcard slots (e.g. bandits) instead of random picks.
-- Use clicks as a training signal, not just a tiebreaker.
-- Topic diversity within an issue, so one topic can't fill the page.
-- Offline evaluation: replay past issues against a new model before switching to it.
-- Story grouping / clustering of posts about the same story.
+The ranker, thumbs and the 20-post cap were removed when budgie moved to Vercel: an issue holds every new post, newest first. Old thumbs (`events`), scores (`impressions`) and `ranker_models` are still in the database if it ever comes back.
 
 ## Ops (deferred from v1)
 
-- Off-server backup of the SQLite file (feedback data is meant to be reusable for training).
+- Ingest now runs from GitHub's runners: a site that blocks cloud IPs fails there and shows red on `/sources`.
 
 ## Discoverability (deferred from v1)
 
