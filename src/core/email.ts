@@ -4,7 +4,9 @@ import { buildIssue } from "./issue";
 import { type Issue, issuePosts, type Post } from "./posts";
 
 const FAILED = "Today's issue failed";
-const EMAIL_HOURS = [7, 8]; // ET: a timer that fires late (a boot after a missed run) outside this sends nothing
+// ET. GitHub runs the job at 11:05 and 12:05 UTC, so one run is near 07:05 ET whatever the season; a run that starts later
+// than 09:00 (GitHub is very late) sends nothing.
+const EMAIL_HOURS = [7, 9];
 
 export type Sender = (to: string, subject: string, text: string, html: string) => Promise<void>;
 export type EmailConfig = { baseUrl: string; linkSecret: string; emailTo: string };
@@ -46,15 +48,18 @@ export async function sendDailyEmail(db: Sql, day: string, send: Sender, cfg: Em
   const posts = issue?.status === "ok" ? await issuePosts(db, issue.id, cfg.linkSecret) : [];
   const [subject, text, html] = composeDailyEmail(issue ?? null, posts, cfg.baseUrl);
   await send(cfg.emailTo, subject, text, html);
+  if (issue) await db`UPDATE issues SET emailed_at = now() WHERE id = ${issue.id}`;
   return subject;
 }
 
-/** The 07:00 timer: builds today's issue if it is missing or failed, then sends. Outside 07:00-08:00 ET it does nothing. */
+/** The scheduled run: builds today's issue if it is missing or failed, then sends it once. Outside 07:00-09:00 ET it does nothing. */
 export async function emailJob(db: Sql, now: Date, send: Sender, cfg: EmailConfig): Promise<string | null> {
   const hour = Number(new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", hourCycle: "h23" }).format(now));
   if (hour < EMAIL_HOURS[0] || hour >= EMAIL_HOURS[1]) return null;
   const today = issueDateFor(now);
   await buildIssue(db, today, now);
+  const [sent] = await db`SELECT 1 FROM issues WHERE issue_date = ${today} AND emailed_at IS NOT NULL`;
+  if (sent) return null;
   return sendDailyEmail(db, today, send, cfg);
 }
 

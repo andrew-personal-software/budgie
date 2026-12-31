@@ -3,7 +3,6 @@ import { notFound, redirect } from "next/navigation";
 import { AutoHideNav } from "@/components/AutoHideNav";
 import { NavActions } from "@/components/Nav";
 import { SaveButton } from "@/components/SaveButton";
-import { Thumbs } from "@/components/Thumbs";
 import { canEmbed } from "@/core/embed";
 import { listsOf, markRead } from "@/core/lists";
 import { readerItem } from "@/core/reader";
@@ -40,10 +39,7 @@ export default async function Reader({ params }: Props) {
     <div className="framed flex flex-1 flex-col">
       <AutoHideNav />
       <NavActions>
-        <div className="flex items-center gap-2">
-          <Thumbs itemId={item.id} initial={item.thumb} disabled={!viewer?.owner} />
-          {lists && <SaveButton itemId={item.id} initial={lists} />}
-        </div>
+        {lists && <SaveButton itemId={item.id} initial={lists} />}
         <a href={item.url} target="_blank" rel="noopener noreferrer" className={link} aria-label="Open the original">
           <span className="hidden sm:inline">Original </span>↗
         </a>

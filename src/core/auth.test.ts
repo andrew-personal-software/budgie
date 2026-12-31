@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { AuthError, signEmailLink, signLink, unsignEmailLink, unsignLink, viewerFrom } from "./auth";
+import { bearerFrom, safeNext, sessionFrom, sessionValue, signEmailLink, signLink, unsignEmailLink, unsignLink, viewerFromSession } from "./auth";
 
 // Made by the Python code (newsletter.auth) with secret "s".
 const PY_LINK = "42.CsPUsuQmx7MjedUhZxKZ8Ui__-w";
@@ -15,17 +15,29 @@ test("links match the Python signer", () => {
   expect(unsignLink(PY_LINK, "")).toBeNull();
 });
 
-test("viewer: Authentik headers count only with Caddy's secret", () => {
-  const h = (extra: Record<string, string>) => new Headers({ "x-budgie-proxy-secret": "p", "x-authentik-username": "andrew", ...extra });
-  expect(viewerFrom(h({ "x-authentik-groups": "authentik Admins|budgie-admin" }), "p", true)).toEqual({ username: "andrew", owner: true });
-  expect(viewerFrom(h({ "x-authentik-groups": "budgie-user" }), "p", true)).toEqual({ username: "andrew", owner: false });
-  expect(() => viewerFrom(h({ "x-authentik-groups": "sparrow-user" }), "p", true)).toThrow(AuthError);
-  expect(viewerFrom(h({ "x-budgie-proxy-secret": "nope", "x-authentik-groups": "budgie-admin" }), "p", true)).toBeNull();
-  expect(viewerFrom(new Headers({ "x-budgie-proxy-secret": "p" }), "p", true)).toBeNull();
-  expect(viewerFrom(new Headers({ authorization: "Bearer p" }), "p", true)).toBeNull();
+test("session: the signed cookie names the viewer until it ends", () => {
+  const now = new Date("2026-12-31T12:00:00Z");
+  const v = sessionValue({ username: "andrew", owner: true }, "s", now);
+  expect(viewerFromSession(v, "s", now)).toEqual({ username: "andrew", owner: true });
+  expect(viewerFromSession(v, "other", now)).toBeNull();
+  expect(viewerFromSession(v, "s", new Date("2028-01-01T00:00:00Z"))).toBeNull();
+  const [payload, sig] = v.split(".");
+  const forged = Buffer.from(JSON.stringify({ u: "andrew", o: true, exp: 9e9 })).toString("base64url");
+  expect(viewerFromSession(`${forged}.${sig}`, "s", now)).toBeNull();
+  expect(viewerFromSession(payload, "s", now)).toBeNull();
+  expect(viewerFromSession(undefined, "s", now)).toBeNull();
+  expect(viewerFromSession(v, "", now)).toBeNull();
+  expect(viewerFromSession(sessionValue({ username: "a b", owner: false }, "s", now), "s", now)).toBeNull();
 });
 
-test("viewer: without BUDGIE_PROXY_SECRET, dev is the owner and production refuses", () => {
-  expect(viewerFrom(new Headers(), undefined, false)).toEqual({ username: "dev", owner: true });
-  expect(() => viewerFrom(new Headers(), undefined, true)).toThrow("BUDGIE_PROXY_SECRET");
+test("session and bearer from headers", () => {
+  expect(sessionFrom(new Headers({ cookie: "a=1; budgie-session=x.y; b=2" }))).toBe("x.y");
+  expect(sessionFrom(new Headers({ cookie: "not-budgie-session=x" }))).toBeUndefined();
+  expect(bearerFrom(new Headers({ authorization: "Bearer abc" }))).toBe("abc");
+  expect(bearerFrom(new Headers({ authorization: "Basic abc" }))).toBeUndefined();
+});
+
+test("after sign-in, only a path on this site", () => {
+  expect(safeNext("/saved?x=1")).toBe("/saved?x=1");
+  for (const bad of ["//evil.dev", "/\\evil.dev", "https://evil.dev", "", null]) expect(safeNext(bad)).toBe("/");
 });

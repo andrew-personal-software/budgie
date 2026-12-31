@@ -1,5 +1,4 @@
 import type { Db } from "./db";
-import { latestThumbs } from "./feedback";
 
 /**
  * A source's name as a URL segment: "Stratechery by Ben Thompson" → "stratechery-by-ben-thompson", "www.theverge.com" →
@@ -21,9 +20,9 @@ export const legacyReaderPath = (itemId: number) => `/read/${itemId}`;
 /** Articles open in budgie's reader (the site in an iframe); videos and podcasts open their own players. */
 export const opensInReader = (kind: string) => kind === "article";
 
-export type ReaderItem = { id: number; url: string; title: string; source: string; thumb: "up" | "down" | null };
+export type ReaderItem = { id: number; url: string; title: string; source: string };
 
-/** An item as the reader shows it, with its current thumb. The source is the issue's, else the first to carry it. */
+/** An item as the reader shows it. The source is the issue's, else the first to carry it. */
 export async function readerItem(db: Db, itemId: number): Promise<ReaderItem | null> {
   const [r] = await db`
     SELECT i.id, i.url, i.title, coalesce(fs.title, s1.title, i.site_domain) AS source
@@ -34,6 +33,5 @@ export async function readerItem(db: Db, itemId: number): Promise<ReaderItem | n
       WHERE x.item_id = i.id ORDER BY x.seen_at LIMIT 1) s1 ON true
     WHERE i.id = ${itemId}`;
   if (!r) return null;
-  const thumb = (await latestThumbs(db, [r.id])).get(r.id) ?? null;
-  return { id: r.id, url: r.url, title: r.title, source: r.source, thumb };
+  return { id: r.id, url: r.url, title: r.title, source: r.source };
 }

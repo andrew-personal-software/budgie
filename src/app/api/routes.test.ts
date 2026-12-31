@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "vitest";
-import { signEmailLink, signLink, signReaderEmailLink, signReaderLink } from "@/core/auth";
+import { sessionValue, signEmailLink, signLink, signReaderEmailLink, signReaderLink } from "@/core/auth";
 import { testDb } from "@/core/testdb";
 import { setAdapters } from "@/server/adapters";
 import { setDb } from "@/server/db";
@@ -13,7 +13,6 @@ setAdapters([{
   fetch: async () => ({ items: [], state: {} }),
 }]);
 
-const feedback = await import("./feedback/route");
 const lists = await import("./lists/route");
 const list = await import("./lists/[list]/route");
 const open = await import("../o/[itemId]/route");
@@ -26,12 +25,14 @@ const readerEmail = await import("../re/[token]/route");
 const ingestStale = await import("./sources/ingest/route");
 const ingestOne = await import("./sources/[id]/ingest/route");
 
-process.env.BUDGIE_PROXY_SECRET = "p";
+process.env.SESSION_SECRET = "p";
 process.env.LINK_SIGNING_SECRET = "l";
 const JSON_HEADERS = { "content-type": "application/json" };
-const SIGNED_IN = { "x-budgie-proxy-secret": "p", "x-authentik-username": "andrew", "x-authentik-groups": "budgie-admin" };
+const session = (owner: boolean) => ({ cookie: `budgie-session=${sessionValue({ username: "andrew", owner }, "p", new Date())}` });
+const SIGNED_IN = session(true);
+const READER = session(false);
 const owner = { ...JSON_HEADERS, ...SIGNED_IN };
-const readerUser = { ...JSON_HEADERS, ...SIGNED_IN, "x-authentik-groups": "budgie-user" };
+const readerUser = { ...JSON_HEADERS, ...READER };
 const req = (url: string, headers: Record<string, string>, body?: unknown) =>
   new Request(`http://x${url}`, { method: "POST", headers, body: body === undefined ? undefined : JSON.stringify(body) });
 
@@ -46,17 +47,7 @@ beforeAll(async () => {
 });
 afterAll(() => t.drop());
 
-test("feedback: owner, JSON, known post", async () => {
-  expect((await feedback.POST(req("/api/feedback", JSON_HEADERS, { item_id: 1, value: "up" }))).status).toBe(401);
-  expect((await feedback.POST(req("/api/feedback", readerUser, { item_id: 1, value: "up" }))).status).toBe(401);
-  expect((await feedback.POST(req("/api/feedback", SIGNED_IN, { item_id: 1, value: "up" }))).status).toBe(415);
-  expect((await feedback.POST(req("/api/feedback", owner, { item_id: 1, value: "sideways" }))).status).toBe(422);
-  expect((await feedback.POST(req("/api/feedback", owner, { item_id: 999, value: "up" }))).status).toBe(404);
-  const ok = await feedback.POST(req("/api/feedback", owner, { item_id: 1, value: "up" }));
-  expect(await ok.json()).toEqual({ value: "up" });
-});
-
-test("share sheet: an Authentik app password signs in like the browser; 201 or 422 with a message", async () => {
+test("adding a source: 201 or 422 with a message (the share sheet reads it)", async () => {
   const made = await sources.POST(req("/api/sources", owner, { url: "https://netflixtechblog.com" }));
   expect(made.status).toBe(201);
   expect(await made.json()).toMatchObject({ title: "Netflix", message: "Subscribed to Netflix" });
@@ -98,7 +89,7 @@ test("/o opens the original: a read for the owner, off the viewer's Queue; /c ta
   const get = (id: string, headers: Record<string, string>) => open.GET(new Request("http://x", { headers }), { params: Promise.resolve({ itemId: id }) });
   await t.db`INSERT INTO list_items (username, list, item_id, added_at) VALUES ('andrew', 'queue', 1, now()) ON CONFLICT DO NOTHING`;
   const before = await clicks();
-  const reader = await get("1", { ...ua, ...SIGNED_IN, "x-authentik-groups": "budgie-user" });
+  const reader = await get("1", { ...ua, ...READER });
   expect(reader.status).toBe(302);
   expect(reader.headers.get("location")).toBe("https://a.dev/p");
   expect(await clicks()).toBe(before);
@@ -127,7 +118,6 @@ test("email links made by Python still redirect and log a read", async () => {
 });
 
 test("ids beyond int32 are unknown, not errors", async () => {
-  expect((await feedback.POST(req("/api/feedback", owner, { item_id: 99999999999, value: "up" }))).status).toBe(404);
   const del = await import("./sources/[id]/route");
   const r = await del.DELETE(new Request("http://x", { method: "DELETE", headers: owner, body: "{}" }), { params: Promise.resolve({ id: "99999999999" }) });
   expect(r.status).toBe(404);

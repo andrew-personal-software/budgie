@@ -36,17 +36,20 @@ let t: Awaited<ReturnType<typeof testDb>>;
 beforeAll(async () => { t = await testDb(); });
 afterAll(() => t.drop());
 
-test("the email job sends only 07:00-08:00 ET, building a missing issue first", async () => {
+test("the email job sends once, 07:00-09:00 ET, building a missing issue first", async () => {
   const sent: string[] = [];
   const sender: Sender = async (_to, subject) => { sent.push(subject); };
   const cfg = { baseUrl: BASE, linkSecret: "l", emailTo: "me@example.com" };
-  for (const at of ["2026-10-27T10:00:00Z", "2026-10-27T12:00:00Z", "2026-10-27T23:00:00Z"]) {
+  // 06:00, 09:00 and 19:00 EDT
+  for (const at of ["2026-10-27T10:00:00Z", "2026-10-27T13:00:00Z", "2026-10-27T23:00:00Z"]) {
     expect(await emailJob(t.db, new Date(at), sender, cfg)).toBeNull();
   }
-  expect(await emailJob(t.db, new Date("2026-10-27T11:00:00Z"), sender, cfg)).toBe("No new posts today");
+  expect(await emailJob(t.db, new Date("2026-10-27T11:05:00Z"), sender, cfg)).toBe("No new posts today");
+  expect(await emailJob(t.db, new Date("2026-10-27T12:05:00Z"), sender, cfg)).toBeNull();
   expect(sent).toEqual(["No new posts today"]);
-  const [row] = await t.db`SELECT status FROM issues WHERE issue_date = '2026-10-27'`;
+  const [row] = await t.db`SELECT status, emailed_at FROM issues WHERE issue_date = '2026-10-27'`;
   expect(row.status).toBe("ok");
+  expect(row.emailed_at).toBeInstanceOf(Date);
 });
 
 test("Read on budgie: only for readable posts, through the /re link", () => {

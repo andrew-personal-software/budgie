@@ -36,11 +36,12 @@ export function lastLiveDate(now: Date): string {
   return now >= goLiveAt(today) ? today : addDays(today, -1);
 }
 
-// The ingest timer in deploy/hawk.json runs at these ET hours. Keep the two in step.
-const INGEST_HOURS = [6, 18];
-const INGEST_GRACE_MS = 60 * 60 * 1000;
+// The daily job in .github/workflows/jobs.yml runs at 09:30 UTC: 04:30 EST, 05:30 EDT. Keep the two in step. The grace
+// allows for GitHub starting it late.
+const INGEST_HOURS = [4];
+const INGEST_GRACE_MS = 3 * 60 * 60 * 1000;
 
-/** The newest scheduled ingest that has had an hour to finish. A source last checked before it missed a run. */
+/** The newest scheduled ingest that has had 3 hours to finish. A source last checked before it missed a run. */
 export function lastIngestDue(now: Date): Date {
   const today = issueDateFor(now);
   const runs = [addDays(today, -1), today].flatMap((day) => INGEST_HOURS.map((h) => etTime(day, h)));

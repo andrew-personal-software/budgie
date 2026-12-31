@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Replaces the dev schema (budgie in budgie-dev-pg) with prod's last N days, default 3: pnpm db:pull [days]
 # Prod is only read: a pg_dump of schema budgie over ssh. Keeps issues from the last N ET days, items first seen in the last
-# N days or in those issues, and events from the last N days. Sources, tags and ranker models are kept whole.
+# N days or in those issues, and events from the last N days. Sources, tags and old ranker models are kept whole.
 set -euo pipefail
 
 HOST=${BUDGIE_HOST:-root@andrewsserver}

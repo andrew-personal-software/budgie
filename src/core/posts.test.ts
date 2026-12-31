@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { goLiveAt, issueDateFor, lastIngestDue, lastLiveDate } from "./clock";
-import { isScanner, latestThumbs, recordClick, recordThumb } from "./feedback";
+import { isScanner, recordClick } from "./feedback";
 import { issuePosts, lengthLabel, readActivity, sourceErrors, type SourceRow } from "./posts";
 import { testDb } from "./testdb";
 
@@ -36,23 +36,6 @@ beforeAll(async () => {
   [{ id: imp }] = await t.db`INSERT INTO impressions (issue_id, item_id, slot, score) VALUES (1, 1, 1, 0.5) RETURNING id`;
 });
 afterAll(() => t.drop());
-
-test("thumbs: the latest wins, clear is omitted, tied to the latest impression", async () => {
-  const now = new Date("2026-12-01T13:00:00Z");
-  expect(await recordThumb(t.db, 1, "up", "ua", now)).toBe("up");
-  expect(await recordThumb(t.db, 1, "down", "ua", new Date(now.getTime() + 1000))).toBe("down");
-  expect(await latestThumbs(t.db, [1])).toEqual(new Map([[1, "down"]]));
-  expect(await recordThumb(t.db, 1, "clear", "ua", new Date(now.getTime() + 2000))).toBeNull();
-  expect(await recordThumb(t.db, 999, "up", "ua", now)).toBeUndefined();
-  const rows = await t.db`SELECT DISTINCT impression_id, issue_id FROM events WHERE item_id = 1 AND type LIKE 'thumb_%'`;
-  expect(rows).toEqual([{ impression_id: imp, issue_id: 1 }]);
-});
-
-test("thumbs: a post never in an issue takes one too", async () => {
-  await t.db`INSERT INTO items (id, canonical_url, url, title, site_domain, first_seen_at) VALUES (900, 'never-shown', 'https://a.dev/never-shown', 'Never shown', 'a.dev', now())`;
-  expect(await recordThumb(t.db, 900, "up", "ua", new Date())).toBe("up");
-  expect(await t.db`SELECT impression_id, issue_id FROM events WHERE item_id = 900`).toEqual([{ impression_id: null, issue_id: null }]);
-});
 
 test("clicks: owner, real browser, after the grace only", async () => {
   const ua = "Mozilla/5.0 (iPhone)";
@@ -91,11 +74,11 @@ test("Read on budgie: issue posts and Activity link every article, teasers too, 
   expect(reads.find((r) => r.title === "Video")?.readerHref).toBeNull();
 });
 
-test("lastIngestDue: the newest 06:00/18:00 ET ingest that has had an hour to finish", () => {
-  expect(lastIngestDue(new Date("2026-12-14T23:59:00Z")).toISOString()).toBe("2026-12-14T11:00:00.000Z"); // 18:59 ET: the 18:00 run may still be going
-  expect(lastIngestDue(new Date("2026-12-15T00:00:00Z")).toISOString()).toBe("2026-12-14T23:00:00.000Z"); // 19:00 ET
-  expect(lastIngestDue(new Date("2026-12-15T11:30:00Z")).toISOString()).toBe("2026-12-14T23:00:00.000Z"); // 06:30 ET next day
-  expect(lastIngestDue(new Date("2026-07-01T11:00:00Z")).toISOString()).toBe("2026-07-01T10:00:00.000Z"); // 07:00 EDT
+test("lastIngestDue: the newest 04:00 ET daily ingest that has had 3 hours to finish", () => {
+  expect(lastIngestDue(new Date("2026-12-14T11:59:00Z")).toISOString()).toBe("2026-12-13T09:00:00.000Z"); // 06:59 EST: today's run may still be late
+  expect(lastIngestDue(new Date("2026-12-14T12:00:00Z")).toISOString()).toBe("2026-12-14T09:00:00.000Z"); // 07:00 EST
+  expect(lastIngestDue(new Date("2026-12-15T03:00:00Z")).toISOString()).toBe("2026-12-14T09:00:00.000Z"); // 22:00 EST
+  expect(lastIngestDue(new Date("2026-07-01T11:00:00Z")).toISOString()).toBe("2026-07-01T08:00:00.000Z"); // 07:00 EDT
 });
 
 test("source errors: ingest only (time, type, message, details)", () => {

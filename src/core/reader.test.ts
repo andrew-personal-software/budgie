@@ -23,7 +23,7 @@ beforeEach(async () => {
 });
 afterEach(() => t.drop());
 
-test("readerItem: thumb, source from the latest impression, null for unknown", async () => {
+test("readerItem: source from the latest impression, null for unknown", async () => {
   await t.db`INSERT INTO sources (id, adapter, input_url, config_key, title, site_domain, created_at) VALUES
     (1, 'rss', 'x', 'x', 'Blog', 'a.dev', now()), (2, 'rss', 'y', 'y', 'Digest', 'b.dev', now())`;
   await t.db`INSERT INTO items (id, canonical_url, url, title, site_domain, first_seen_at) VALUES
@@ -32,14 +32,11 @@ test("readerItem: thumb, source from the latest impression, null for unknown", a
     (3, 'c', 'https://c.dev/3', 'Three', 'c.dev', now())`;
   await t.db`INSERT INTO item_sources (item_id, source_id, seen_at, raw_url) VALUES (1, 1, now(), 'x'), (2, 1, now(), 'y')`;
   await t.db`INSERT INTO issues (id, issue_date, built_at, status) VALUES (1, '2026-12-01', now(), 'ok'), (2, '2026-12-02', now(), 'ok')`;
-  const [, { id: latest }] = await t.db`INSERT INTO impressions (issue_id, item_id, slot, score, features) VALUES
-    (1, 1, 1, 0, ${t.db.json({ source_id: 1 })}), (2, 1, 1, 0, ${t.db.json({ source_id: 2 })}) RETURNING id`;
-  await t.db`INSERT INTO events (type, impression_id, item_id, issue_id, created_at) VALUES ('thumb_up', ${latest}, 1, 2, now())`;
+  await t.db`INSERT INTO impressions (issue_id, item_id, slot, score, features) VALUES
+    (1, 1, 1, 0, ${t.db.json({ source_id: 1 })}), (2, 1, 1, 0, ${t.db.json({ source_id: 2 })})`;
 
-  expect(await readerItem(t.db, 1)).toEqual({ id: 1, url: "https://a.dev/1", title: "One", source: "Digest", thumb: "up" });
-  expect(await readerItem(t.db, 2)).toEqual({ id: 2, url: "https://a.dev/2", title: "Two", source: "Blog", thumb: null });
+  expect(await readerItem(t.db, 1)).toEqual({ id: 1, url: "https://a.dev/1", title: "One", source: "Digest" });
+  expect(await readerItem(t.db, 2)).toEqual({ id: 2, url: "https://a.dev/2", title: "Two", source: "Blog" });
   expect((await readerItem(t.db, 3))?.source).toBe("c.dev");
-  await t.db`INSERT INTO events (type, item_id, created_at) VALUES ('thumb_down', 2, now())`;
-  expect((await readerItem(t.db, 2))?.thumb).toBe("down");
   expect(await readerItem(t.db, 99)).toBeNull();
 });

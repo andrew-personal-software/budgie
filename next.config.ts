@@ -1,12 +1,11 @@
 import type { NextConfig } from "next";
-import { BASE_PATH } from "./src/demo/flag";
 
 const nextConfig: NextConfig = {
     agentRules: false,
-    // The demo build (src/demo) is served inside the portfolio site at /budgie.
-    basePath: BASE_PATH || undefined,
-    // The demo's in-memory Postgres loads its WebAssembly from node_modules.
-    serverExternalPackages: ["@electric-sql/pglite", "@electric-sql/pglite-pgvector", "@electric-sql/pglite-socket"],
+    // The portfolio site serves this project at /budgie, where the old demo lived.
+    redirects: async () => [
+        { source: "/budgie/:path*", destination: "https://budgie.andrewminghanjiang.com/:path*", permanent: false },
+    ],
 };
 
 export default nextConfig;

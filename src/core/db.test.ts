@@ -10,15 +10,14 @@ test("migrate creates every table", async () => {
   const rows = await t.db<{ table_name: string }[]>`
     SELECT table_name FROM information_schema.tables WHERE table_schema = ${t.schema} ORDER BY table_name`;
   expect(rows.map((r) => r.table_name)).toEqual([
-    "embeddings", "events", "impressions", "issues", "item_sources", "item_tags", "item_tags_open", "items", "list_events", "list_items", "ranker_models", "reading_progress", "schema_version", "source_events", "sources", "tag_aliases", "tags",
-  ]);
+    "embeddings", "events", "impressions", "issues", "item_sources", "item_tags", "item_tags_open", "items", "list_events", "list_items", "ranker_models", "reading_progress", "schema_version", "source_events", "sources", "tag_aliases", "tags", "users",]);
   const [col] = await t.db`SELECT udt_name FROM information_schema.columns
     WHERE table_schema = ${t.schema} AND table_name = 'embeddings' AND column_name = 'vector'`;
   expect(col.udt_name).toBe("vector");
   const gone = await t.db`SELECT column_name FROM information_schema.columns
     WHERE table_schema = ${t.schema} AND table_name = 'items' AND column_name IN ('content_html', 'html_checked_at', 'html_reason')`;
   expect(gone).toEqual([]);
-  expect(await migrate(t.db)).toEqual({ from: 12, to: 12 });
+  expect(await migrate(t.db)).toEqual({ from: 13, to: 13 });
 });
 
 test("search column: weights title A, meta B, body C; dotted domain parts; huge text still inserts", async () => {
